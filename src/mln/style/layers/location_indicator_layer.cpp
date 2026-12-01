@@ -245,6 +245,7 @@ void LocationIndicatorLayer::setBearingAccuracyTransition(const TransitionOption
     auto impl_ = mutableImpl();
     impl_->paint.template get<BearingAccuracy>().options = options;
     baseImpl = std::move(impl_);
+    observer->onLayerChanged(*this);
 }
 
 TransitionOptions LocationIndicatorLayer::getBearingAccuracyTransition() const {
@@ -272,6 +273,7 @@ void LocationIndicatorLayer::setBearingAccuracyColorTransition(const TransitionO
     auto impl_ = mutableImpl();
     impl_->paint.template get<BearingAccuracyColor>().options = options;
     baseImpl = std::move(impl_);
+    observer->onLayerChanged(*this);
 }
 
 TransitionOptions LocationIndicatorLayer::getBearingAccuracyColorTransition() const {
@@ -299,6 +301,7 @@ void LocationIndicatorLayer::setBearingAccuracyRadiusTransition(const Transition
     auto impl_ = mutableImpl();
     impl_->paint.template get<BearingAccuracyRadius>().options = options;
     baseImpl = std::move(impl_);
+    observer->onLayerChanged(*this);
 }
 
 TransitionOptions LocationIndicatorLayer::getBearingAccuracyRadiusTransition() const {
