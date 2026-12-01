@@ -319,6 +319,22 @@ void GeometryTile::setLayers(const std::vector<Immutable<LayerProperties>>& laye
                          correlationID);
 }
 
+void GeometryTile::onRequestedImageAdded() {
+    MLN_TRACE_FUNC();
+
+    if (obsolete) {
+        return;
+    }
+
+    if (!pending) {
+        pending = true;
+        observer->onTileAction(id, sourceID, TileOperation::StartParse);
+    }
+
+    ++correlationID;
+    worker.self().invoke(&GeometryTileWorker::setAvailableImages, imageManager->getAvailableImages(), correlationID);
+}
+
 void GeometryTile::setShowCollisionBoxes(const bool showCollisionBoxes_) {
     MLN_TRACE_FUNC();
 

@@ -45,6 +45,7 @@ public:
                    std::shared_ptr<const GlobalStateMap>) override;
     void setShowCollisionBoxes(bool showCollisionBoxes) override;
 
+    void onRequestedImageAdded() override;
     void onGlyphsAvailable(GlyphMap, HBShapeRequests) override;
     void onLateGlyphsAvailable() override;
     void onImagesAvailable(ImageMap, ImageMap, ImageVersionMap versionMap, uint64_t imageCorrelationID) override;

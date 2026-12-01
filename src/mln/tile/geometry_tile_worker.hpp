@@ -59,6 +59,7 @@ public:
     void setData(std::unique_ptr<const GeometryTileData>,
                  Immutable<std::set<std::string>> availableImages,
                  uint64_t correlationID);
+    void setAvailableImages(Immutable<std::set<std::string>> availableImages, uint64_t correlationID);
     void reset(uint64_t correlationID_);
     void setShowCollisionBoxes(bool showCollisionBoxes_, uint64_t correlationID_);
 

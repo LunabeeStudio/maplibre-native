@@ -49,8 +49,14 @@ void ImageManager::addImage(Immutable<style::Image::Impl> image_) {
     assert(!images.contains(image_->id));
 
     // Increase cache size if requested image was provided.
-    if (requestedImages.contains(image_->id)) {
+    if (const auto it = requestedImages.find(image_->id); it != requestedImages.end()) {
         requestedImagesCacheSize += image_->image.bytes();
+        for (auto* requestor : it->second) {
+            // Pending requests receive the image through notifyIfMissingImageAdded.
+            if (!missingImageRequestors.contains(requestor)) {
+                imageRequestorsToRelayout.insert(requestor);
+            }
+        }
     }
 
     mutate(availableImages, [&](auto& ids) { ids.emplace(image_->id); });
@@ -156,6 +162,7 @@ void ImageManager::getImages(ImageRequestor& requestor, ImageRequestPair&& pair)
 void ImageManager::removeRequestor(ImageRequestor& requestor) {
     std::scoped_lock readWriteLock(rwLock);
 
+    imageRequestorsToRelayout.erase(&requestor);
     requestors.erase(&requestor);
     missingImageRequestors.erase(&requestor);
     for (auto& requestedImage : requestedImages) {
@@ -165,6 +172,15 @@ void ImageManager::removeRequestor(ImageRequestor& requestor) {
 
 void ImageManager::notifyIfMissingImageAdded() {
     std::scoped_lock readWriteLock(rwLock);
+
+    // Relayout once all of this update's images are added. A synchronous relayout
+    // can remove requestors from the set, so take them one at a time.
+    while (!imageRequestorsToRelayout.empty()) {
+        auto it = imageRequestorsToRelayout.begin();
+        auto* requestor = *it;
+        imageRequestorsToRelayout.erase(it);
+        requestor->onRequestedImageAdded();
+    }
 
     for (auto it = missingImageRequestors.begin(); it != missingImageRequestors.end();) {
         ImageRequestor& requestor = *it->first;
