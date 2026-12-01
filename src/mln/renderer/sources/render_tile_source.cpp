@@ -615,7 +615,7 @@ void RenderTileSetSource::update(Immutable<style::Source::Impl> baseImpl_,
         onTilesetChanged();
     }
 
-    if (!cachedTileset) return;
+    if (!cachedTileset || cachedTileset->tiles.empty()) return;
 
     updateInternal(*cachedTileset, layers, needsRendering, needsRelayout, parameters);
 }
