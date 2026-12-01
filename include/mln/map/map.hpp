@@ -73,6 +73,10 @@ public:
     bool isRotating() const;
     bool isScaling() const;
     bool isPanning() const;
+    /// Whether any camera command is still animating. A command's
+    /// MapObserver::onCameraDidChange ends that command only, so this tells
+    /// whether the camera stopped once the last one ended.
+    bool inTransition() const;
 
     // Camera
     CameraOptions getCameraOptions(const std::optional<EdgeInsets>& = std::nullopt) const;

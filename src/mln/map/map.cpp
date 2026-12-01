@@ -147,6 +147,10 @@ bool Map::isPanning() const {
     return impl->transform.isPanning();
 }
 
+bool Map::inTransition() const {
+    return impl->transform.inTransition();
+}
+
 // MARK: -
 
 CameraOptions Map::getCameraOptions(const std::optional<EdgeInsets>& padding) const {
