@@ -68,6 +68,8 @@ public:
 
     virtual void setUpdateParameters(const TileUpdateParameters&) {}
 
+    virtual void retryFailedLoad() {}
+
     // Mark this tile as no longer needed and cancel any pending work.
     virtual void cancel() = 0;
 
@@ -100,6 +102,7 @@ public:
     virtual float getQueryPadding(const std::unordered_map<std::string, const RenderLayer*>&);
 
     void setTriedCache();
+    void setLoading() { loaded = false; }
 
     // Returns true when the tile source has received a first response,
     // regardless of whether a load error occurred or actual data was loaded.

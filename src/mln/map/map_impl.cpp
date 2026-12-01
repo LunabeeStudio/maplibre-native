@@ -187,6 +187,7 @@ void Map::Impl::onUpdate() {
                                .fileSource = fileSource,
                                .prefetchZoomDelta = prefetchZoomDelta,
                                .stillImageRequest = bool(stillImageRequest),
+                               .stillImageRequestID = stillImageRequestID,
                                .crossSourceCollisions = crossSourceCollisions,
                                .fastPFOREnabled = fastPFOREnabled,
                                .captureRenderedFeatures = captureRenderedFeatures,

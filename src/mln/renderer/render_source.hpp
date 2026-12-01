@@ -116,6 +116,8 @@ public:
 
     virtual void reduceMemoryUse() = 0;
 
+    virtual void retryFailedTiles() {}
+
     virtual void dumpDebugLogs() const = 0;
 
     virtual uint8_t getMaxZoom() const;

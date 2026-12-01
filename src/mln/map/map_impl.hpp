@@ -123,6 +123,7 @@ public:
     double renderedCenterAltitude = 0.0;
     double frameCenterAltitude = 0.0;
     int stillFramesForCenterClamp = 0;
+    uint64_t stillImageRequestID = 0;
 
     double tileLodMinRadius = 3;
     double tileLodScale = 1;

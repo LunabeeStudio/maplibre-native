@@ -534,6 +534,19 @@ std::unique_ptr<RenderTree> RenderOrchestrator::createRenderTree(
         renderSource->setFastPFOREnabled(updateParameters->fastPFOREnabled);
         renderSources.emplace(entry.first, std::move(renderSource));
     }
+
+    // A failed still image leaves its failed resources unrequested, so a new
+    // still image requests them again instead of waiting on them forever.
+    if (!isMapModeContinuous && updateParameters->stillImageRequest &&
+        updateParameters->stillImageRequestID != stillImageRequestID) {
+        stillImageRequestID = updateParameters->stillImageRequestID;
+        if (updateParameters->fileSource) {
+            glyphManager->retryFailedRequests(*updateParameters->fileSource);
+        }
+        for (const auto& entry : renderSources) {
+            entry.second->retryFailedTiles();
+        }
+    }
     transformState = updateParameters->transformState;
     const bool tiltedView = transformState.getPitch() != 0.0f;
 

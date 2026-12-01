@@ -217,6 +217,7 @@ private:
     RendererObserver* observer;
 
     ZoomHistory zoomHistory;
+    uint64_t stillImageRequestID = 0;
     TransformState transformState;
 
     std::shared_ptr<GlyphManager> glyphManager;

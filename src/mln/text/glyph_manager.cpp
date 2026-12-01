@@ -111,6 +111,19 @@ void GlyphManager::requestRange(GlyphRequest& request,
         res, [this, fontStack, range](const Response& response) { processResponse(response, fontStack, range); });
 }
 
+void GlyphManager::retryFailedRequests(FileSource& fileSource) {
+    std::scoped_lock readWriteLock(rwLock);
+    for (auto& [fontStack, entry] : entries) {
+        for (auto& [range, request] : entry.ranges) {
+            if (request.failed && !request.parsed) {
+                request.failed = false;
+                request.req.reset();
+                requestRange(request, fontStack, range, fileSource);
+            }
+        }
+    }
+}
+
 void GlyphManager::processResponse(const Response& res, const FontStack& fontStack, const GlyphRange& range) {
     if (res.notModified) {
         return;

@@ -54,6 +54,7 @@ public:
 
     // For still image requests, render requested
     const bool stillImageRequest;
+    const uint64_t stillImageRequestID = 0;
 
     const bool crossSourceCollisions;
 

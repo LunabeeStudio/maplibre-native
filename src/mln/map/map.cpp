@@ -80,6 +80,7 @@ void Map::renderStill(StillImageCallback callback) {
     }
 
     impl->stillImageRequest = std::make_unique<StillImageRequest>(std::move(callback));
+    ++impl->stillImageRequestID;
 
     impl->onUpdate();
 }

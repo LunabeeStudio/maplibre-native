@@ -65,6 +65,7 @@ public:
 
     void setCacheEnabled(bool);
     void reduceMemoryUse();
+    void retryFailedTiles();
 
     void setObserver(TileObserver*);
     void dumpDebugLogs() const;

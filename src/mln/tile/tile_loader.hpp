@@ -30,6 +30,7 @@ public:
 
     void setNecessity(TileNecessity newNecessity);
     void setUpdateParameters(const TileUpdateParameters&);
+    void retryFailedLoad();
 
 private:
     // called when the tile is one of the ideal tiles that we want to show
@@ -56,6 +57,7 @@ private:
     Resource resource;
     std::shared_ptr<FileSource> fileSource;
     std::unique_ptr<AsyncRequest> request;
+    bool failed = false;
     TileUpdateParameters updateParameters{.minimumUpdateInterval = Duration::zero(), .isVolatile = false};
 
     /// @brief It's possible for async requests in flight to mess with the request

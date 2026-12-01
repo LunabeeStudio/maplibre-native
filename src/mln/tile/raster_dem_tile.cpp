@@ -164,6 +164,10 @@ void RasterDEMTile::setUpdateParameters(const TileUpdateParameters& params) {
     loader.setUpdateParameters(params);
 }
 
+void RasterDEMTile::retryFailedLoad() {
+    loader.retryFailedLoad();
+}
+
 void RasterDEMTile::cancel() {
     markObsolete();
 }

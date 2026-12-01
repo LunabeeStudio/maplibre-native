@@ -61,6 +61,7 @@ public:
     // needed, and notifies the observer when all are complete.
     void getGlyphs(GlyphRequestor &, GlyphDependencies, FileSource &);
     void removeRequestor(GlyphRequestor &);
+    void retryFailedRequests(FileSource &);
 
     void setURL(const std::string &url) { glyphURL = url; }
 

@@ -525,6 +525,12 @@ void TilePyramid::reduceMemoryUse() {
     cache.clear();
 }
 
+void TilePyramid::retryFailedTiles() {
+    for (auto& entry : tiles) {
+        entry.second->retryFailedLoad();
+    }
+}
+
 void TilePyramid::setObserver(TileObserver* observer_) {
     observer = observer_;
 }

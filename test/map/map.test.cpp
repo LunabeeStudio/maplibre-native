@@ -1928,6 +1928,64 @@ TEST(Map, ResourceError) {
     }
 }
 
+namespace {
+
+// Renders a still image, answering each request of `kind` once, as a file
+// source that doesn't retry does.
+std::exception_ptr renderStill(MapTest<FakeFileSource>& test, Resource::Kind kind, const Response& response) {
+    std::optional<std::exception_ptr> result;
+    test.map.renderStill([&](const std::exception_ptr& error) { result = error; });
+    while (!result) {
+        auto& requests = test.fileSource->requests;
+        auto it = std::ranges::find_if(
+            requests, [&](const auto* request) { return request->resource.kind == kind && request->callback; });
+        if (it == requests.end()) {
+            util::RunLoop::Get()->runOnce();
+        } else {
+            // Calling the callback may deallocate the request.
+            std::exchange((*it)->callback, nullptr)(response);
+        }
+    }
+    return *result;
+}
+
+Response failedResponse() {
+    Response response;
+    response.error = std::make_unique<Response::Error>(Response::Error::Reason::Server, "failed");
+    return response;
+}
+
+Response emptyResponse() {
+    Response response;
+    response.noContent = true;
+    return response;
+}
+
+} // namespace
+
+TEST(Map, StillImageRetriesFailedTile) {
+    MapTest<FakeFileSource> test;
+    test.map.getStyle().loadJSON(R"({
+        "version": 8,
+        "sources": {"tiles": {"type": "vector", "tiles": ["http://example.com/{z}/{x}/{y}.pbf"], "maxzoom": 0}},
+        "layers": [{"id": "fill", "type": "fill", "source": "tiles", "source-layer": "any"}]
+    })");
+    EXPECT_NE(nullptr, renderStill(test, Resource::Kind::Tile, failedResponse()));
+    EXPECT_EQ(nullptr, renderStill(test, Resource::Kind::Tile, emptyResponse()));
+}
+
+TEST(Map, StillImageRetriesFailedGlyphRange) {
+    MapTest<FakeFileSource> test;
+    test.map.getStyle().loadJSON(R"({
+        "version": 8,
+        "glyphs": "http://example.com/{fontstack}/{range}.pbf",
+        "sources": {"point": {"type": "geojson", "data": {"type": "Point", "coordinates": [0, 0]}}},
+        "layers": [{"id": "label", "type": "symbol", "source": "point", "layout": {"text-field": "A"}}]
+    })");
+    EXPECT_NE(nullptr, renderStill(test, Resource::Kind::Glyphs, failedResponse()));
+    EXPECT_EQ(nullptr, renderStill(test, Resource::Kind::Glyphs, emptyResponse()));
+}
+
 TEST(Map, StencilOverflow) {
     MapTest<> test;
 
