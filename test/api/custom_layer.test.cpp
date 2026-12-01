@@ -15,6 +15,7 @@
 #include <mln/util/mat4.hpp>
 #include <mln/util/run_loop.hpp>
 
+#include <algorithm>
 #include <memory>
 
 using namespace mln;
@@ -112,6 +113,40 @@ TEST(CustomLayer, Basic) {
     map.getStyle().addLayer(std::move(layer));
 
     test::checkImage("test/fixtures/custom_layer/basic", frontend.render(map).image, 0.0006, 0.1);
+}
+
+TEST(CustomLayer, RendersAfterLeavingZoomRange) {
+    if (gfx::Backend::GetType() != gfx::Backend::Type::OpenGL) {
+        return;
+    }
+
+    util::RunLoop loop;
+
+    HeadlessFrontend frontend{1};
+    Map map(frontend,
+            MapObserver::nullObserver(),
+            MapOptions().withMapMode(MapMode::Static).withSize(frontend.getSize()),
+            ResourceOptions().withCachePath(":memory:").withAssetPath("test/fixtures/api/assets"));
+    map.getStyle().loadJSON(R"({"version":8,"sources":{},"layers":[]})");
+    auto layer = std::make_unique<CustomLayer>("custom", std::make_unique<TestLayer>());
+    layer->setMinZoom(10);
+    map.getStyle().addLayer(std::move(layer));
+
+    const auto render = [&](double zoom) {
+        map.jumpTo(CameraOptions().withZoom(zoom));
+        return frontend.render(map).image;
+    };
+    const auto isBlank = [](const PremultipliedImage& image) {
+        return std::all_of(image.data.get(), image.data.get() + image.bytes(), [](uint8_t v) { return v == 0; });
+    };
+
+    const auto image = render(16);
+    ASSERT_FALSE(isBlank(image));
+    ASSERT_TRUE(isBlank(render(5)));
+
+    const auto again = render(16);
+    ASSERT_EQ(image.bytes(), again.bytes());
+    EXPECT_TRUE(std::equal(image.data.get(), image.data.get() + image.bytes(), again.data.get()));
 }
 
 #endif

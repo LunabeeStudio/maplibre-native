@@ -694,6 +694,8 @@ std::unique_ptr<RenderTree> RenderOrchestrator::createRenderTree(
                                    .debugOptions = updateParameters->debugOptions,
                                    .imageManager = *imageManager,
                                    .sourceName = name});
+        } else {
+            renderSource->releaseRenderData();
         }
     }
 

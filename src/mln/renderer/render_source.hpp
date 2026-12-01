@@ -68,6 +68,8 @@ public:
     virtual std::unique_ptr<RenderItem> createRenderItem() = 0;
     // Creates the render data to be passed to the render item.
     virtual void prepare(const SourcePrepareParameters&) = 0;
+    // Releases the render data from the last prepare() while the source is disabled.
+    virtual void releaseRenderData() {}
     virtual void updateFadingTiles() = 0;
     virtual bool hasFadingTiles() const = 0;
     // If supported, returns a shared list of RenderTiles, sorted by tile id and

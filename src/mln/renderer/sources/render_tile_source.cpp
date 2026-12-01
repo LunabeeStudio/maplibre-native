@@ -478,6 +478,14 @@ void RenderTileSource::prepare(const SourcePrepareParameters& parameters) {
     renderTiles = std::move(tiles);
 }
 
+void RenderTileSource::releaseRenderData() {
+    if (!renderTiles->empty()) {
+        filteredRenderTiles = nullptr;
+        renderTilesSortedByY = nullptr;
+        renderTiles = makeMutable<std::vector<RenderTile>>();
+    }
+}
+
 void RenderTileSource::updateFadingTiles() {
     tilePyramid.updateFadingTiles();
 }

@@ -21,6 +21,7 @@ public:
 
     std::unique_ptr<RenderItem> createRenderItem() override;
     void prepare(const SourcePrepareParameters&) override;
+    void releaseRenderData() override;
     void updateFadingTiles() override;
     bool hasFadingTiles() const override;
 
