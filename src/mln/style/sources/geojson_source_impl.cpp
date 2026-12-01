@@ -19,6 +19,7 @@
 #endif
 
 #include <cmath>
+#include <mutex>
 
 namespace mln {
 namespace style {
@@ -27,11 +28,17 @@ class GeoJSONVTData final : public GeoJSONData {
     void getTile(const CanonicalTileID& id, const std::function<void(TileFeatures)>& fn, bool runSynchronously) final {
         assert(fn);
         if (runSynchronously) {
-            fn(this->impl->getTile(id.z, id.x, id.y).features);
+            TileFeatures features;
+            {
+                const std::scoped_lock lock(*mutex);
+                features = this->impl->getTile(id.z, id.x, id.y).features;
+            }
+            fn(std::move(features));
         } else {
             sequencedScheduler->scheduleAndReplyValue(
                 util::SimpleIdentity::Empty,
-                [id, geoJSONVT_impl = this->impl]() -> TileFeatures {
+                [id, geoJSONVT_impl = this->impl, mutex_ = this->mutex]() -> TileFeatures {
+                    const std::scoped_lock lock(*mutex_);
                     return geoJSONVT_impl->getTile(id.z, id.x, id.y).features;
                 },
                 fn);
@@ -54,6 +61,10 @@ class GeoJSONVTData final : public GeoJSONData {
     }
 
     std::shared_ptr<mapbox::geojsonvt::GeoJSONVT> impl; // Accessed on worker thread.
+    // GeoJSONVT::getTile() fills a tile cache. A slice queued in the background
+    // can still run after the source turns synchronous and slices inline, so
+    // every slice holds this.
+    std::shared_ptr<std::mutex> mutex = std::make_shared<std::mutex>();
     std::shared_ptr<Scheduler> sequencedScheduler;
 };
 
@@ -162,7 +173,7 @@ std::optional<std::string> GeoJSONSource::Impl::getAttribution() const {
 }
 
 bool GeoJSONSource::Impl::isUpdateSynchronous() const {
-    return options->synchronousUpdate || overrideSynchronousUpdate;
+    return overrideSynchronousUpdate.value_or(options->synchronousUpdate);
 }
 
 void GeoJSONSource::Impl::setOverrideSynchronousUpdate(bool newOverride) const {

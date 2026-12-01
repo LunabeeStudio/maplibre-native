@@ -4,6 +4,8 @@
 #include <mln/style/sources/geojson_source.hpp>
 #include <mln/util/range.hpp>
 
+#include <optional>
+
 namespace mln {
 
 class AsyncRequest;
@@ -29,7 +31,8 @@ public:
 private:
     Immutable<GeoJSONOptions> options;
     std::shared_ptr<GeoJSONData> data;
-    mutable bool overrideSynchronousUpdate = false;
+    // Replaces options->synchronousUpdate once set.
+    mutable std::optional<bool> overrideSynchronousUpdate;
 };
 
 } // namespace style

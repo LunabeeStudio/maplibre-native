@@ -52,6 +52,8 @@
 
 #include <optional>
 #include <stdexcept>
+#include <thread>
+#include <utility>
 
 using namespace mln;
 using SourceType = mln::style::SourceType;
@@ -1152,6 +1154,149 @@ TEST(Source, GeoJSONSourceTilesAfterDataReset) {
     static_cast<RenderSource&>(renderSource)
         .update(source.baseImpl, layers, true, true, test.tileParameters(MapMode::Static));
     EXPECT_TRUE(renderSource.isLoaded()); // Tiles are reset in static mode.
+}
+
+TEST(Source, GeoJSONSourceSynchronousUpdateOverrideReplacesTheOption) {
+    GeoJSONOptions options;
+    options.synchronousUpdate = true;
+    GeoJSONSource source("source", makeMutable<GeoJSONOptions>(options));
+    EXPECT_TRUE(source.isUpdateSynchronous());
+
+    source.setOverrideSynchronousUpdate(false);
+    EXPECT_FALSE(source.isUpdateSynchronous());
+
+    source.setOverrideSynchronousUpdate(true);
+    EXPECT_TRUE(source.isUpdateSynchronous());
+
+    GeoJSONSource asynchronous("asynchronous");
+    EXPECT_FALSE(asynchronous.isUpdateSynchronous());
+    asynchronous.setOverrideSynchronousUpdate(true);
+    EXPECT_TRUE(asynchronous.isUpdateSynchronous());
+}
+
+namespace {
+
+// A GeoJSON source rendered with a circle layer. Its data is clustered, which
+// slices a tile within the call in either mode, so whether the tiles complete
+// within an update shows only how they lay out.
+struct SynchronousUpdateSource {
+    explicit SynchronousUpdateSource(SourceTest& test_, bool synchronousUpdate)
+        : test(test_),
+          options(makeOptions(synchronousUpdate)),
+          source("source", options),
+          renderSource(staticImmutableCast<GeoJSONSource::Impl>(source.baseImpl), test.threadPool) {}
+
+    static Immutable<GeoJSONOptions> makeOptions(bool synchronousUpdate) {
+        GeoJSONOptions result;
+        result.cluster = true;
+        result.synchronousUpdate = synchronousUpdate;
+        return makeMutable<GeoJSONOptions>(result);
+    }
+
+    // Sets new data and updates the render source, as a frame would.
+    void update() {
+        source.setGeoJSONData(GeoJSONData::create(
+            mapbox::geojson::parse(R"({"type": "FeatureCollection", "features": [{"type": "Feature", "properties": {},
+                "geometry": {"type": "Point", "coordinates": [1.1, 1.1]}}]})"),
+            Scheduler::GetSequenced(),
+            options));
+        TileParameters parameters = test.tileParameters();
+        parameters.isUpdateSynchronous = source.isUpdateSynchronous();
+        static_cast<RenderSource&>(renderSource).update(source.baseImpl, layers, true, true, parameters);
+    }
+
+    SourceTest& test;
+    Immutable<GeoJSONOptions> options;
+    GeoJSONSource source;
+    RenderGeoJSONSource renderSource;
+    CircleLayer layer{"id", "source"};
+    std::vector<Immutable<LayerProperties>> layers{
+        makeMutable<CircleLayerProperties>(staticImmutableCast<CircleLayer::Impl>(layer.baseImpl))};
+};
+
+} // namespace
+
+TEST(Source, GeoJSONSourceSynchronousUpdateOverrideAppliesToExistingTiles) {
+    SourceTest test;
+
+    SynchronousUpdateSource synchronous(test, true);
+    synchronous.update();
+    EXPECT_TRUE(synchronous.renderSource.isLoaded()); // The tiles complete within the update.
+    synchronous.source.setOverrideSynchronousUpdate(false);
+    synchronous.update();
+    EXPECT_FALSE(synchronous.renderSource.isLoaded()); // The tiles now lay out in the background.
+
+    SynchronousUpdateSource asynchronous(test, false);
+    asynchronous.update();
+    EXPECT_FALSE(asynchronous.renderSource.isLoaded());
+    while (!asynchronous.renderSource.isLoaded()) {
+        test.loop.runOnce();
+    }
+    asynchronous.source.setOverrideSynchronousUpdate(true);
+    asynchronous.update();
+    EXPECT_TRUE(asynchronous.renderSource.isLoaded()); // The tiles now complete within the update.
+}
+
+namespace {
+
+// Holds the tasks it is given until the test runs them.
+class HeldScheduler final : public Scheduler {
+public:
+    void schedule(std::function<void()>&& task) override { tasks.push_back(std::move(task)); }
+    void schedule(const util::SimpleIdentity, std::function<void()>&& task) override { schedule(std::move(task)); }
+    void waitForEmpty(const util::SimpleIdentity) override {}
+    mapbox::base::WeakPtr<Scheduler> makeWeakPtr() override { return weakFactory.makeWeakPtr(); }
+
+    std::vector<std::function<void()>> tasks;
+
+private:
+    mapbox::base::WeakPtrFactory<Scheduler> weakFactory{this};
+    // Do not add members here, see `WeakPtrFactory`
+};
+
+} // namespace
+
+TEST(Source, GeoJSONSourceSlicesInlineWhileABackgroundSliceRuns) {
+    SourceTest test;
+    // At zoom 3 the index slices its tiles on demand, which fills its tile cache.
+    test.transform.jumpTo(CameraOptions().withCenter(LatLng()).withZoom(3.0));
+    test.transformState = test.transform.getState();
+
+    // Unclustered data slices on this scheduler while the source is asynchronous.
+    auto slicer = std::make_shared<HeldScheduler>();
+    GeoJSONSource source("source");
+    source.setGeoJSONData(GeoJSONData::create(mapbox::geojson::parse(R"({"type": "Polygon",
+        "coordinates": [[[-10, -10], [10, -10], [10, 10], [-10, 10], [-10, -10]]]})"),
+                                              slicer));
+    RenderGeoJSONSource renderSource(staticImmutableCast<GeoJSONSource::Impl>(source.baseImpl), test.threadPool);
+    CircleLayer layer("id", "source");
+    std::vector<Immutable<LayerProperties>> layers{
+        makeMutable<CircleLayerProperties>(staticImmutableCast<CircleLayer::Impl>(layer.baseImpl))};
+    auto update = [&] {
+        TileParameters parameters = test.tileParameters();
+        parameters.isUpdateSynchronous = source.isUpdateSynchronous();
+        static_cast<RenderSource&>(renderSource).update(source.baseImpl, layers, true, true, parameters);
+    };
+
+    update();
+    ASSERT_FALSE(slicer->tasks.empty());
+    EXPECT_FALSE(renderSource.isLoaded());
+
+    // The queued slices run in the background while the source turns
+    // synchronous and recreates its tiles, which slice the same index inline.
+    source.setOverrideSynchronousUpdate(true);
+    std::thread background([tasks = std::exchange(slicer->tasks, {})] {
+        for (const auto& task : tasks) {
+            task();
+        }
+    });
+    update();
+    background.join();
+    EXPECT_TRUE(renderSource.isLoaded()); // The new tiles complete within the update.
+
+    // The background slices reply to tiles that no longer exist.
+    test.loop.runOnce();
+    EXPECT_TRUE(renderSource.isLoaded());
 }
 
 TEST(Source, SetMaxParentOverscaleFactor) {

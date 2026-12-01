@@ -30,6 +30,8 @@ private:
     const style::GeoJSONSource::Impl& impl() const;
 
     std::weak_ptr<style::GeoJSONData> data;
+    // The mode the tiles in tilePyramid were created with.
+    bool tilesUpdateSynchronously = false;
 };
 
 } // namespace mln

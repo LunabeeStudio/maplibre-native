@@ -83,6 +83,13 @@ void RenderGeoJSONSource::update(Immutable<style::Source::Impl> baseImpl_,
 
     enabled = needsRendering;
 
+    // A tile lays out in the mode it was created with, so a mode change
+    // recreates the tiles.
+    if (parameters.isUpdateSynchronous != tilesUpdateSynchronously) {
+        tilesUpdateSynchronously = parameters.isUpdateSynchronous;
+        tilePyramid.clearAll();
+    }
+
     auto data_ = impl().getData().lock();
     if (data.lock() != data_) {
         data = data_;
