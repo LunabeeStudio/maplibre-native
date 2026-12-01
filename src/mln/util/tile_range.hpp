@@ -5,6 +5,9 @@
 #include <mln/util/geo.hpp>
 #include <mln/util/projection.hpp>
 
+#include <algorithm>
+#include <cmath>
+
 namespace mln {
 namespace util {
 
@@ -19,13 +22,30 @@ public:
             std::swap(minZoom, maxZoom);
         }
 
-        auto swProj = Projection::project(bounds.southwest().wrapped(), maxZoom);
-        auto ne = bounds.northeast();
-        auto neProj = Projection::project(ne.longitude() > util::LONGITUDE_MAX ? ne.wrapped() : ne, maxZoom);
+        // Wrap the west edge into the world and keep the bounds' width, so
+        // unwrapped longitudes name the same columns as wrapped ones. fmod()
+        // is exact, so it goes first, before any rounding: a huge longitude
+        // still lands on its own meridian. The width of bounds with huge
+        // longitudes can overflow to infinity, which covers the world. An
+        // inverted interval counts as its west edge.
+        const double west = util::wrap(
+            std::fmod(bounds.west(), util::DEGREES_MAX), -util::LONGITUDE_MAX, util::LONGITUDE_MAX);
+        const double width = std::max(bounds.east() - bounds.west(), 0.0);
+        const bool coversWorld = !(width < util::DEGREES_MAX);
+        auto swProj = Projection::project(LatLng(bounds.south(), west), maxZoom);
+        auto neProj = Projection::project(LatLng(bounds.north(), coversWorld ? west : west + width), maxZoom);
 
         const auto maxTile = std::pow(2.0, maxZoom);
-        const auto minX = static_cast<uint32_t>(std::floor(swProj.x));
-        const auto maxX = static_cast<uint32_t>(std::floor(neProj.x));
+        const double westColumn = std::floor(swProj.x);
+        const double eastColumn = std::floor(neProj.x);
+        uint32_t minX = 0;
+        uint32_t maxX = static_cast<uint32_t>(maxTile - 1);
+        // Bounds that reach every column cover the world. Otherwise, bounds
+        // that cross the antimeridian end east of the last column, and wrap.
+        if (!coversWorld && eastColumn - westColumn + 1 < maxTile) {
+            minX = static_cast<uint32_t>(westColumn);
+            maxX = static_cast<uint32_t>(eastColumn < maxTile ? eastColumn : eastColumn - maxTile);
+        }
         const auto minY = static_cast<uint32_t>(util::clamp(std::floor(neProj.y), 0.0, maxTile));
         const auto maxY = static_cast<uint32_t>(util::clamp(std::floor(swProj.y), 0.0, maxTile));
 

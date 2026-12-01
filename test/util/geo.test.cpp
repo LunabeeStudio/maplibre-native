@@ -307,6 +307,14 @@ TEST(LatLngBounds, ContainsTileIDs) {
     EXPECT_FALSE(bounds.contains(LatLngBounds{CanonicalTileID(3, 1, 0)}));
 }
 
+TEST(LatLngBounds, ContainsTileIDsOfHugeBounds) {
+    // Both edges are finite, but the width is not.
+    const auto bounds = LatLngBounds::hull({10, -1e308}, {20, 1e308});
+    for (uint32_t x = 0; x < 4; x++) {
+        EXPECT_TRUE(bounds.contains(CanonicalTileID(2, x, 1))) << x;
+    }
+}
+
 TEST(LatLngBounds, Intersects) {
     auto bounds = LatLngBounds::hull({50.0, -160.0}, {-50.0, 160.0});
     EXPECT_TRUE(bounds.intersects(bounds));
