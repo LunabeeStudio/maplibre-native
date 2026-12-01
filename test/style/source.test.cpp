@@ -51,6 +51,7 @@
 #include <gmock/gmock.h>
 
 #include <optional>
+#include <stdexcept>
 
 using namespace mln;
 using SourceType = mln::style::SourceType;
@@ -847,6 +848,35 @@ TEST(Source, CustomGeometrySourceSetTileData) {
 
     test.run();
 }
+TEST(Source, CustomGeometrySourceSetTileError) {
+    SourceTest test;
+    CustomGeometrySource source("source", CustomGeometrySource::Options());
+    source.loadDescription(*test.fileSource);
+
+    LineLayer layer("id", "source");
+    Immutable<LayerProperties> layerProperties = makeMutable<LineLayerProperties>(
+        staticImmutableCast<LineLayer::Impl>(layer.baseImpl));
+    std::vector<Immutable<LayerProperties>> layers{layerProperties};
+
+    test.renderSourceObserver.tileError =
+        [&](RenderSource& source_, const OverscaledTileID& tileID, std::exception_ptr error) {
+            EXPECT_EQ("source", source_.baseImpl->id);
+            EXPECT_EQ(OverscaledTileID(0, 0, 0), tileID);
+            EXPECT_EQ("failed", util::toString(error));
+            test.end();
+        };
+
+    auto renderSource = RenderSource::create(source.baseImpl, test.threadPool);
+    renderSource->setObserver(&test.renderSourceObserver);
+    renderSource->update(source.baseImpl, layers, true, true, test.tileParameters());
+
+    test.loop.invoke([&]() {
+        source.setTileError(CanonicalTileID(0, 0, 0), std::make_exception_ptr(std::runtime_error("failed")));
+    });
+
+    test.run();
+}
+
 namespace {
 
 class FakeTileSource;

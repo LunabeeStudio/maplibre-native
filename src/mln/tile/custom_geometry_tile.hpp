@@ -27,6 +27,7 @@ public:
     void cancel() override;
 
     void setTileData(const GeoJSON& geoJSON);
+    void setTileError(std::exception_ptr error);
     void invalidateTileData();
 
     void setNecessity(TileNecessity) final;

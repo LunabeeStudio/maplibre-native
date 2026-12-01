@@ -39,6 +39,10 @@ void CustomGeometrySource::setTileData(const CanonicalTileID& tileID, const GeoJ
     loader->self().invoke(&CustomTileLoader::setTileData, tileID, data);
 }
 
+void CustomGeometrySource::setTileError(const CanonicalTileID& tileID, std::exception_ptr error) {
+    loader->self().invoke(&CustomTileLoader::setTileError, tileID, error);
+}
+
 void CustomGeometrySource::invalidateTile(const CanonicalTileID& tileID) {
     loader->self().invoke(&CustomTileLoader::invalidateTile, tileID);
 }

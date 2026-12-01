@@ -57,6 +57,11 @@ void CustomGeometryTile::setTileData(const GeoJSON& geoJSON) {
     setData(std::make_unique<GeoJSONTileData>(std::move(featureData)));
 }
 
+void CustomGeometryTile::setTileError(std::exception_ptr error) {
+    if (obsolete) return;
+    GeometryTile::setError(std::move(error));
+}
+
 void CustomGeometryTile::invalidateTileData() {
     stale = true;
     observer->onTileChanged(*this);

@@ -28,6 +28,7 @@ public:
 
     void removeTile(const OverscaledTileID& tileID);
     void setTileData(const CanonicalTileID& tileID, const GeoJSON& data);
+    void setTileError(const CanonicalTileID& tileID, std::exception_ptr error);
 
     void invalidateTile(const CanonicalTileID&);
     void invalidateRegion(const LatLngBounds&, Range<uint8_t>);
