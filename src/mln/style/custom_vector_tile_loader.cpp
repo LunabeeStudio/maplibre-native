@@ -81,7 +81,7 @@ void CustomVectorTileLoader::setTileError(const CanonicalTileID& tileID, std::ex
         auto actor = std::get<2>(tuple);
         actor.invoke(&CustomVectorTile::setTileError, error);
     }
-    tileCallbackMap.erase(iter);
+    // Keep the callbacks, so invalidating the failed tile fetches it again.
     dataCache.erase(tileID);
 }
 
