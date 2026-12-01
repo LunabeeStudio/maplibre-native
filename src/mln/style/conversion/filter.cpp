@@ -15,9 +15,9 @@ namespace conversion {
 using namespace mln::style::expression;
 
 namespace {
-bool isExpression(const Convertible& filter);
+bool isExpression(const Convertible& filter, std::size_t depth = 0);
 }
-ParseResult convertLegacyFilter(const Convertible& values, Error& error);
+ParseResult convertLegacyFilter(const Convertible& values, Error& error, std::size_t depth = 0);
 std::optional<mln::Value> serializeLegacyFilter(const Convertible& values);
 
 std::optional<Filter> Converter<Filter>::operator()(const Convertible& value, Error& error) const {
@@ -43,9 +43,15 @@ std::optional<Filter> Converter<Filter>::operator()(const Convertible& value, Er
 // This is a port from
 // https://github.com/mapbox/mapbox-gl-js/blob/master/src/style-spec/feature_filter/index.js
 namespace {
-bool isExpression(const Convertible& filter) {
+bool isExpression(const Convertible& filter, std::size_t depth) {
     if (!isArray(filter) || arrayLength(filter) == 0) {
         return false;
+    }
+
+    // Classify a filter too deep to inspect as an expression, which the
+    // expression parser then rejects.
+    if (depth >= maxExpressionDepth) {
+        return true;
     }
 
     auto op = toString(arrayMember(filter, 0));
@@ -72,7 +78,7 @@ bool isExpression(const Convertible& filter) {
     } else if (*op == "any" || *op == "all") {
         for (std::size_t i = 1; i < arrayLength(filter); i++) {
             Convertible f = arrayMember(filter, i);
-            if (!isExpression(f) && !toBool(f)) {
+            if (!isExpression(f, depth + 1) && !toBool(f)) {
                 return false;
             }
         }
@@ -194,11 +200,12 @@ ParseResult convertLegacyInFilter(const Convertible& values, Error& error) {
 
 std::optional<std::vector<std::unique_ptr<Expression>>> convertLegacyFilterArray(const Convertible& input,
                                                                                  Error& error,
-                                                                                 std::size_t startIndex = 0) {
+                                                                                 std::size_t startIndex,
+                                                                                 std::size_t depth) {
     std::vector<std::unique_ptr<Expression>> output;
     output.reserve(arrayLength(input));
     for (std::size_t i = startIndex; i < arrayLength(input); ++i) {
-        auto child = convertLegacyFilter(arrayMember(input, i), error);
+        auto child = convertLegacyFilter(arrayMember(input, i), error, depth + 1);
         if (!child) {
             return std::nullopt;
         }
@@ -207,13 +214,18 @@ std::optional<std::vector<std::unique_ptr<Expression>>> convertLegacyFilterArray
     return {std::move(output)};
 }
 
-ParseResult convertLegacyFilter(const Convertible& values, Error& error) {
+ParseResult convertLegacyFilter(const Convertible& values, Error& error, std::size_t depth) {
     if (isUndefined(values)) {
         return {std::make_unique<Literal>(true)};
     }
 
     if (!isArray(values) || arrayLength(values) == 0) {
         error.message = "filter value must be a non empty array";
+        return std::nullopt;
+    }
+
+    if (depth >= maxExpressionDepth) {
+        error.message = "filter nests more than " + util::toString(maxExpressionDepth) + " levels deep";
         return std::nullopt;
     }
 
@@ -231,11 +243,11 @@ ParseResult convertLegacyFilter(const Convertible& values, Error& error) {
         return {*op == "==" || *op == "<" || *op == ">" || *op == "<=" || *op == ">="
                     ? convertLegacyComparisonFilter(values, error)
                 : *op == "!="  ? createExpression("!", convertLegacyComparisonFilter(values, error, {"=="}), error)
-                : *op == "any" ? createExpression("any", convertLegacyFilterArray(values, error, 1), error)
-                : *op == "all" ? createExpression("all", convertLegacyFilterArray(values, error, 1), error)
+                : *op == "any" ? createExpression("any", convertLegacyFilterArray(values, error, 1, depth), error)
+                : *op == "all" ? createExpression("all", convertLegacyFilterArray(values, error, 1, depth), error)
                 : *op == "none"
                     ? createExpression(
-                          "!", createExpression("any", convertLegacyFilterArray(values, error, 1), error), error)
+                          "!", createExpression("any", convertLegacyFilterArray(values, error, 1, depth), error), error)
                 : *op == "in"   ? convertLegacyInFilter(values, error)
                 : *op == "!in"  ? createExpression("!", convertLegacyInFilter(values, error), error)
                 : *op == "has"  ? convertLegacyHasFilter(values, error)

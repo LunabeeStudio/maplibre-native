@@ -16,8 +16,12 @@ std::optional<Value> checkNumber(T n) {
 }
 
 using namespace mln::style::conversion;
-std::optional<Value> parseValue(const Convertible& value, ParsingContext& ctx) {
+std::optional<Value> parseValue(const Convertible& value, ParsingContext& ctx, std::size_t depth) {
     if (isUndefined(value)) return {Null};
+    if ((isObject(value) || isArray(value)) && depth >= maxExpressionDepth) {
+        ctx.error("Expression nests more than " + util::toString(maxExpressionDepth) + " levels deep.");
+        return std::nullopt;
+    }
     if (isObject(value)) {
         std::unordered_map<std::string, Value> result;
         bool error = false;
@@ -25,7 +29,7 @@ std::optional<Value> parseValue(const Convertible& value, ParsingContext& ctx) {
                    [&](const std::string& k,
                        const mln::style::conversion::Convertible& v) -> std::optional<conversion::Error> {
                        if (!error) {
-                           std::optional<Value> memberValue = parseValue(v, ctx);
+                           std::optional<Value> memberValue = parseValue(v, ctx, depth + 1);
                            if (memberValue) {
                                result.emplace(k, *memberValue);
                            } else {
@@ -41,7 +45,7 @@ std::optional<Value> parseValue(const Convertible& value, ParsingContext& ctx) {
         std::vector<Value> result;
         const auto length = arrayLength(value);
         for (std::size_t i = 0; i < length; i++) {
-            std::optional<Value> item = parseValue(arrayMember(value, i), ctx);
+            std::optional<Value> item = parseValue(arrayMember(value, i), ctx, depth + 1);
             if (item) {
                 result.emplace_back(*item);
             } else {
@@ -75,7 +79,7 @@ ParseResult Literal::parse(const Convertible& value, ParsingContext& ctx) {
                 util::toString(arrayLength(value) - 1) + " instead.");
             return ParseResult();
         }
-        std::optional<Value> parsedValue = parseValue(arrayMember(value, 1), ctx);
+        std::optional<Value> parsedValue = parseValue(arrayMember(value, 1), ctx, ctx.getDepth() + 1);
         if (!parsedValue) {
             return ParseResult();
         }
@@ -94,7 +98,7 @@ ParseResult Literal::parse(const Convertible& value, ParsingContext& ctx) {
         return ParseResult(std::make_unique<Literal>(std::move(*parsedValue)));
     } else {
         // bare primitive value (string, number, boolean, null)
-        const std::optional<Value> parsedValue = parseValue(value, ctx);
+        const std::optional<Value> parsedValue = parseValue(value, ctx, ctx.getDepth());
         return ParseResult(std::make_unique<Literal>(std::move(*parsedValue)));
     }
 }

@@ -89,7 +89,7 @@ ParseResult ParsingContext::parse(const Convertible& value,
                                   std::size_t index_,
                                   std::optional<type::Type> expected_,
                                   const std::optional<TypeAnnotationOption>& typeAnnotationOption) {
-    ParsingContext child(key + "[" + util::toString(index_) + "]", errors, std::move(expected_), scope);
+    ParsingContext child(key + "[" + util::toString(index_) + "]", errors, std::move(expected_), scope, depth + 1);
     return child.parse(value, typeAnnotationOption);
 }
 
@@ -100,7 +100,8 @@ ParseResult ParsingContext::parse(const Convertible& value,
     ParsingContext child(key + "[" + util::toString(index_) + "]",
                          errors,
                          std::move(expected_),
-                         std::make_shared<detail::Scope>(bindings, scope));
+                         std::make_shared<detail::Scope>(bindings, scope),
+                         depth + 1);
     return child.parse(value);
 }
 
@@ -157,6 +158,11 @@ ParseResult ParsingContext::parse(const Convertible& value,
     ParseResult parsed;
 
     if (isArray(value)) {
+        if (depth >= maxExpressionDepth) {
+            error("Expression nests more than " + util::toString(maxExpressionDepth) + " levels deep.");
+            return ParseResult();
+        }
+
         const std::size_t length = arrayLength(value);
         if (length == 0) {
             error(

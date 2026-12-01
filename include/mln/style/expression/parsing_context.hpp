@@ -4,6 +4,7 @@
 #include <mln/style/expression/type.hpp>
 #include <mln/style/conversion.hpp>
 
+#include <cstddef>
 #include <iterator>
 #include <map>
 #include <memory>
@@ -74,6 +75,13 @@ enum class TypeAnnotationOption {
     omit
 };
 
+/**
+    The most arrays and objects an expression nests, counting those in its
+    literal values. Parsing recurses at each level, so deeper nesting could
+    otherwise exhaust a thread's stack.
+*/
+constexpr std::size_t maxExpressionDepth = 64;
+
 class ParsingContext {
 public:
     ParsingContext()
@@ -91,6 +99,7 @@ public:
 
     std::string getKey() const { return key; }
     std::optional<type::Type> getExpected() const { return expected; }
+    std::size_t getDepth() const noexcept { return depth; }
     const std::vector<ParsingError>& getErrors() const noexcept { return *errors; }
     std::string getCombinedErrors() const;
 
@@ -156,11 +165,13 @@ private:
     ParsingContext(std::string key_,
                    std::shared_ptr<std::vector<ParsingError>> errors_,
                    std::optional<type::Type> expected_,
-                   std::shared_ptr<detail::Scope> scope_)
+                   std::shared_ptr<detail::Scope> scope_,
+                   std::size_t depth_)
         : key(std::move(key_)),
           expected(std::move(expected_)),
           scope(std::move(scope_)),
-          errors(std::move(errors_)) {}
+          errors(std::move(errors_)),
+          depth(depth_) {}
 
     /**
         Parse the given style-spec JSON value into an Expression object.
@@ -175,6 +186,7 @@ private:
     std::optional<type::Type> expected;
     std::shared_ptr<detail::Scope> scope;
     std::shared_ptr<std::vector<ParsingError>> errors;
+    std::size_t depth = 0;
 };
 
 bool isExpression(const std::string&) noexcept;
