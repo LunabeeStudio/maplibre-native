@@ -1887,9 +1887,11 @@ the terrain in front of it. Its `projectionMatrix` is GL clip space; off GL the 
 mesh's remap, z' = (z + w) / 2, itself. On Vulkan the layer's viewport must also use the terrain's depth
 range (`minDepth` / `maxDepth` in `style::vulkan::CustomLayerRenderParameters`, with `extent` and `sampleCount`),
 otherwise its depth lands behind the mesh and a depth test hides it. `CustomLayerRenderParameters` carries the terrain
-exaggeration (0 with terrain off), and on Metal the packed depth texture `RenderTerrain::renderDepth`
-draws before the main pass (null until it has drawn); iOS hands them over as
-`MLNStyleLayerDrawingContext.terrainExaggeration` and `MLNCustomStyleLayer.terrainDepthTexture`.
+exaggeration (0 with terrain off), and the packed depth texture `RenderTerrain::renderDepth` draws
+before the main pass (null until it has drawn): `terrainDepthTexture` on the Metal parameters, the
+texture name on `style::gl::CustomLayerRenderParameters`, and the image view, sampler and layout on the
+Vulkan ones. iOS hands them over as `MLNStyleLayerDrawingContext.terrainExaggeration` and
+`MLNCustomStyleLayer.terrainDepthTexture`. WebGPU has no custom layers yet, and the default layer manager registers them on OpenGL and Vulkan only.
 
 ## References
 
