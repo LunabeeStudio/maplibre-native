@@ -127,6 +127,12 @@ void Map::cancelTransitions(uint64_t transitionId) {
     if (impl->transform.cancelTransitions(transitionId)) impl->onUpdate();
 }
 
+void Map::startMomentum(const CameraMomentum& momentum, const AnimationOptions& animation) {
+    impl->cameraMutated = true;
+    impl->transform.startMomentum(momentum, animation);
+    impl->onUpdate();
+}
+
 void Map::setGestureInProgress(bool inProgress) {
     impl->transform.setGestureInProgress(inProgress);
     impl->onUpdate();

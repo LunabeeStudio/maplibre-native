@@ -292,6 +292,7 @@ list(APPEND INCLUDE_FILES
     ${PROJECT_SOURCE_DIR}/include/mln/layermanager/symbol_layer_factory.hpp
     ${PROJECT_SOURCE_DIR}/include/mln/map/bound_options.hpp
     ${PROJECT_SOURCE_DIR}/include/mln/map/camera.hpp
+    ${PROJECT_SOURCE_DIR}/include/mln/map/camera_momentum.hpp
     ${PROJECT_SOURCE_DIR}/include/mln/map/change.hpp
     ${PROJECT_SOURCE_DIR}/include/mln/map/map_observer.hpp
     ${PROJECT_SOURCE_DIR}/include/mln/map/map_options.hpp

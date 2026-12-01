@@ -28,6 +28,7 @@ namespace mln {
 
 class RendererFrontend;
 class TransformState;
+struct CameraMomentum;
 
 namespace style {
 class Image;
@@ -68,6 +69,9 @@ public:
     /// `transitionId`, and leaves the others running. Requests an update only
     /// when a command ended.
     void cancelTransitions(uint64_t transitionId);
+    /// Continues a gesture with momentum, which moves the camera on each frame
+    /// until its components end. See CameraMomentum.
+    void startMomentum(const CameraMomentum&, const AnimationOptions& = {});
     void setGestureInProgress(bool);
     bool isGestureInProgress() const;
     bool isRotating() const;

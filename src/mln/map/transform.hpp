@@ -1,6 +1,7 @@
 #pragma once
 
 #include <mln/map/camera.hpp>
+#include <mln/map/camera_momentum.hpp>
 #include <mln/map/projection_mode.hpp>
 #include <mln/map/map_observer.hpp>
 #include <mln/map/mode.hpp>
@@ -131,6 +132,9 @@ public:
     /// ease writes its own altitude, so the caller lifts again after each frame. Inert when the center
     /// is already that high.
     bool liftCenterAltitude(double altitudeMeters);
+    /** Continues a gesture with momentum. The momentum replaces the running
+        animations of the fields that it moves, as a camera command does. */
+    void startMomentum(const CameraMomentum&, const AnimationOptions& = {});
     // Cancels the commands whose AnimationOptions::transitionId equals
     // `transitionId`, leaves the others running, and returns whether any
     // command ended.
@@ -193,6 +197,7 @@ private:
         Roll = 1 << 6,
         Fov = 1 << 7
     };
+    struct MomentumState;
     struct Transition {
         explicit Transition(const AnimationOptions& options)
             : animation(options) {}
@@ -211,11 +216,26 @@ private:
         LatLng anchorLatLng;
         // Set while this command animates the center altitude itself, so it can be retargeted.
         std::shared_ptr<CenterAltitudeEase> altitudeEase;
+        // Set for a momentum, which moves the camera relative to where it
+        // stands instead of through `frame`.
+        std::shared_ptr<MomentumState> momentum;
     };
     const Transition* altitudeEaseTransition() const;
     static double advanceCenterAltitudeEase(CenterAltitudeEase&, double progress);
     static uint16_t cameraFields(const CameraOptions&);
+    // Takes `fields` from the running transitions, and returns the ones left
+    // with no fields, which the caller finishes.
+    std::vector<std::shared_ptr<Transition>> releaseFields(uint16_t fields);
     void applyTransitions(const std::vector<std::shared_ptr<Transition>>&, const TimePoint&);
+    void advanceMomentum(Transition&, const TimePoint&);
+    // Momentum steps, applied to the state as it stands. Each returns whether
+    // it moved the camera, which bounds and limits can prevent.
+    bool stepPan(const ScreenCoordinate& offset);
+    bool stepZoom(double zoom, const std::optional<ScreenCoordinate>& anchor);
+    void stepBearing(double bearing, const std::optional<ScreenCoordinate>& anchor);
+    bool stepPitch(double pitch, const std::optional<ScreenCoordinate>& anchor);
+    // Steps the zoom (1), bearing (2), or pitch (3) part of a momentum.
+    bool stepScalar(size_t part, double amount, const std::optional<ScreenCoordinate>& anchor);
     void updateMovementFlags();
     void finishTransitions(const std::vector<std::shared_ptr<Transition>>&);
 

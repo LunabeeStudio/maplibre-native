@@ -706,6 +706,7 @@ MLN_CORE_HEADERS = [
     "include/mln/layermanager/symbol_layer_factory.hpp",
     "include/mln/map/bound_options.hpp",
     "include/mln/map/camera.hpp",
+    "include/mln/map/camera_momentum.hpp",
     "include/mln/map/change.hpp",
     "include/mln/map/map.hpp",
     "include/mln/map/map_observer.hpp",

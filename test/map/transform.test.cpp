@@ -1740,3 +1740,267 @@ TEST(Transform, FlyDurationRange) {
     EXPECT_DOUBLE_EQ(1.0, transform.getZoom());
     EXPECT_FALSE(transform.inTransition());
 }
+
+namespace {
+
+// The friction decay rate per second for a half-life.
+double frictionRate(Duration halfLife) {
+    return std::numbers::ln2 / std::chrono::duration<double>(halfLife).count();
+}
+
+MomentumDecay friction(Duration halfLife, double stopSpeed) {
+    MomentumDecay decay;
+    decay.halfLife = halfLife;
+    decay.stopSpeed = stopSpeed;
+    return decay;
+}
+
+} // namespace
+
+TEST(Transform, MomentumSlowsEachPartByFriction) {
+    Transform transform;
+    transform.resize({1000, 1000});
+    transform.jumpTo(CameraOptions().withCenter(LatLng{10, 20}).withZoom(8).withPitch(10));
+    const LatLng center = transform.getLatLng();
+
+    CameraMomentum momentum;
+    momentum.zoomVelocity = 1.0;
+    momentum.zoomDecay = friction(Milliseconds(250), 0.01);
+    momentum.bearingVelocity = -10.0;
+    momentum.pitchVelocity = 5.0;
+    unsigned finished = 0;
+    std::optional<MomentumEnd> ended;
+    momentum.finishFn = [&](const MomentumEnd& end) { ended = end; };
+    AnimationOptions animation;
+    animation.transitionFinishFn = [&] {
+        ++finished;
+    };
+    transform.startMomentum(momentum, animation);
+    const auto start = transform.getLatestTransitionStart();
+    EXPECT_TRUE(transform.inTransition());
+
+    // A speed v that decays at rate k has moved (v / k)(1 - e^(-kt)).
+    const double zoomRate = frictionRate(Milliseconds(250));
+    transform.updateTransitions(start + Milliseconds(500));
+    EXPECT_NEAR(transform.getZoom(), 8 + 1.0 / zoomRate * -std::expm1(-zoomRate * 0.5), 1e-9);
+    EXPECT_EQ(finished, 0u);
+
+    // Each part stops at its stop speed, so it moves (v - stop) / k.
+    const double rate = frictionRate(Milliseconds(140));
+    transform.updateTransitions(start + Seconds(3));
+    EXPECT_NEAR(transform.getZoom(), 8 + (1.0 - 0.01) / zoomRate, 1e-9);
+    EXPECT_NEAR(util::rad2deg(-transform.getBearing()), -(10.0 - 1.0) / rate, 1e-9);
+    EXPECT_NEAR(util::rad2deg(transform.getPitch()), 10 + (5.0 - 1.0) / rate, 1e-9);
+    EXPECT_NEAR(transform.getLatLng().latitude(), center.latitude(), 1e-9);
+    EXPECT_NEAR(transform.getLatLng().longitude(), center.longitude(), 1e-9);
+    EXPECT_EQ(finished, 1u);
+    ASSERT_TRUE(ended);
+    EXPECT_FALSE(ended->replaced);
+    EXPECT_EQ(ended->velocity.zoom, 0);
+    EXPECT_FALSE(transform.inTransition());
+}
+
+TEST(Transform, MomentumPansItsDistanceOnScreen) {
+    Transform transform;
+    transform.resize({1000, 1000});
+    transform.jumpTo(CameraOptions().withCenter(LatLng{10, 20}).withZoom(8));
+    const LatLng center = transform.getLatLng();
+    CameraMomentum momentum;
+    momentum.panVelocity = ScreenCoordinate{1200, -500};
+    transform.startMomentum(momentum);
+    const auto start = transform.getLatestTransitionStart();
+    const double rate = frictionRate(Milliseconds(140));
+
+    transform.updateTransitions(start + Milliseconds(100));
+    const double moved = -std::expm1(-rate * 0.1) / rate;
+    auto point = transform.latLngToScreenCoordinate(center);
+    EXPECT_NEAR(point.x, 500 + 1200 * moved, 1e-6);
+    EXPECT_NEAR(point.y, 500 - 500 * moved, 1e-6);
+
+    transform.updateTransitions(start + Seconds(3));
+    const double distance = (1300.0 - 1.0) / rate;
+    point = transform.latLngToScreenCoordinate(center);
+    EXPECT_NEAR(point.x, 500 + distance * 1200 / 1300, 1e-6);
+    EXPECT_NEAR(point.y, 500 - distance * 500 / 1300, 1e-6);
+    EXPECT_FALSE(transform.inTransition());
+}
+
+// An eased glide follows its curve, and its speed is the curve's slope. A
+// straight curve moves at an even speed.
+TEST(Transform, MomentumFollowsAnEasedGlide) {
+    Transform transform;
+    transform.resize({1000, 1000});
+    transform.jumpTo(CameraOptions().withZoom(8));
+    CameraMomentum momentum;
+    momentum.zoomVelocity = -1.0;
+    momentum.zoomDecay.model = MomentumDecay::Model::Ease;
+    momentum.zoomDecay.distance = 2;
+    momentum.zoomDecay.duration = Seconds(1);
+    momentum.zoomDecay.easing = {.x1 = 1.0 / 3, .y1 = 1.0 / 3, .x2 = 2.0 / 3, .y2 = 2.0 / 3};
+    std::optional<MomentumEnd> ended;
+    momentum.finishFn = [&](const MomentumEnd& end) { ended = end; };
+    transform.startMomentum(momentum);
+    transform.updateTransitions(transform.getLatestTransitionStart() + Milliseconds(250));
+    EXPECT_NEAR(transform.getZoom(), 8 - 0.5, 1e-6);
+    transform.cancelTransitions();
+    ASSERT_TRUE(ended);
+    EXPECT_NEAR(ended->velocity.zoom, -2, 1e-6);
+
+    transform.startMomentum(momentum);
+    transform.updateTransitions(transform.getLatestTransitionStart() + Seconds(1));
+    EXPECT_NEAR(transform.getZoom(), 8 - 0.5 - 2, 1e-9);
+    EXPECT_FALSE(transform.inTransition());
+}
+
+TEST(Transform, MomentumKeepsItsAnchorInPlace) {
+    Transform transform;
+    transform.resize({1000, 1000});
+    transform.jumpTo(CameraOptions().withCenter(LatLng{10, 20}).withZoom(8).withPitch(20).withCenterAltitude(120));
+    const ScreenCoordinate anchor{800, 300};
+    const LatLng ground = transform.screenCoordinateToLatLng(anchor);
+    CameraMomentum momentum;
+    momentum.pitchVelocity = 20.0;
+    momentum.pitchAnchor = anchor;
+    transform.startMomentum(momentum);
+    transform.updateTransitions(transform.getLatestTransitionStart() + Seconds(3));
+    EXPECT_GT(util::rad2deg(transform.getPitch()), 20);
+    const auto point = transform.latLngToScreenCoordinate(ground);
+    // Restoring the altitude after the correction moves the view by far less
+    // than a pixel.
+    EXPECT_NEAR(point.x, anchor.x, 1e-4);
+    EXPECT_NEAR(point.y, anchor.y, 1e-4);
+    EXPECT_NEAR(transform.getState().getCenterAltitude(), 120, 1e-6);
+}
+
+TEST(Transform, MomentumCapsItsDistance) {
+    Transform transform;
+    transform.resize({1000, 1000});
+    transform.jumpTo(CameraOptions().withZoom(8));
+    CameraMomentum momentum;
+    momentum.zoomVelocity = 50.0;
+    momentum.zoomDecay.maxDistance = 2.5;
+    transform.startMomentum(momentum);
+    transform.updateTransitions(transform.getLatestTransitionStart() + Seconds(3));
+    EXPECT_NEAR(transform.getZoom(), 10.5, 1e-9);
+    EXPECT_FALSE(transform.inTransition());
+}
+
+TEST(Transform, MomentumReportsItsSpeedWhenCancelled) {
+    Transform transform;
+    transform.resize({1000, 1000});
+    CameraMomentum momentum;
+    momentum.panVelocity = ScreenCoordinate{1000, 0};
+    momentum.panDecay = friction(Seconds(1), 1);
+    momentum.zoomVelocity = 1.0;
+    momentum.zoomDecay = friction(Seconds(1), 0.01);
+    std::optional<MomentumEnd> ended;
+    momentum.finishFn = [&](const MomentumEnd& end) { ended = end; };
+    transform.startMomentum(momentum);
+    transform.updateTransitions(transform.getLatestTransitionStart() + Seconds(1));
+    transform.cancelTransitions();
+    ASSERT_TRUE(ended);
+    EXPECT_FALSE(ended->replaced);
+    // After one half-life, each part moves at half its release speed.
+    EXPECT_NEAR(ended->velocity.pan.x, 500, 1e-9);
+    EXPECT_EQ(ended->velocity.pan.y, 0);
+    EXPECT_NEAR(ended->velocity.zoom, 0.5, 1e-9);
+    EXPECT_FALSE(transform.inTransition());
+}
+
+TEST(Transform, MomentumPartsGiveWayToCommands) {
+    Transform transform;
+    transform.resize({1000, 1000});
+    transform.jumpTo(CameraOptions().withZoom(8));
+    CameraMomentum momentum;
+    momentum.panVelocity = ScreenCoordinate{1000, 0};
+    momentum.panDecay = friction(Seconds(1), 1);
+    momentum.zoomVelocity = 1.0;
+    momentum.zoomDecay = friction(Seconds(1), 0.01);
+    std::optional<MomentumEnd> ended;
+    momentum.finishFn = [&](const MomentumEnd& end) { ended = end; };
+    transform.startMomentum(momentum);
+    const auto start = transform.getLatestTransitionStart();
+    EXPECT_TRUE(transform.isPanning());
+    EXPECT_TRUE(transform.isScaling());
+
+    transform.jumpTo(CameraOptions().withZoom(3));
+    EXPECT_FALSE(ended);
+    EXPECT_TRUE(transform.isPanning());
+    EXPECT_FALSE(transform.isScaling());
+    const auto before = transform.getLatLng();
+    transform.updateTransitions(start + Milliseconds(500));
+    EXPECT_NEAR(transform.getZoom(), 3, 1e-9);
+    EXPECT_NE(transform.getLatLng().longitude(), before.longitude());
+
+    transform.jumpTo(CameraOptions().withCenter(LatLng{10, 20}));
+    ASSERT_TRUE(ended);
+    EXPECT_TRUE(ended->replaced);
+    EXPECT_FALSE(transform.inTransition());
+}
+
+TEST(Transform, MomentumSettlesOnTargets) {
+    Transform transform;
+    transform.resize({1000, 1000});
+    transform.jumpTo(CameraOptions().withBearing(84));
+    const double rate = frictionRate(Milliseconds(140));
+    CameraMomentum momentum;
+    // Moves (v - 1) / k = 4 degrees, then settles on the nearest of every 90.
+    momentum.bearingVelocity = 1.0 + 4.0 * rate;
+    momentum.bearingSnap = MomentumSnap{.spacing = 90, .tolerance = 7, .duration = Milliseconds(200)};
+    unsigned finished = 0;
+    AnimationOptions animation;
+    animation.transitionFinishFn = [&] {
+        ++finished;
+    };
+    transform.startMomentum(momentum, animation);
+    const auto start = transform.getLatestTransitionStart();
+    transform.updateTransitions(start + Seconds(1));
+    EXPECT_NEAR(util::rad2deg(-transform.getBearing()), 88, 1e-9);
+    EXPECT_EQ(finished, 0u);
+    EXPECT_TRUE(transform.isRotating());
+    transform.updateTransitions(start + Milliseconds(1200));
+    EXPECT_NEAR(util::rad2deg(-transform.getBearing()), 90, 1e-9);
+    EXPECT_EQ(finished, 1u);
+
+    // Without motion, instant snaps settle at once: the bearing around the
+    // circle, and the zoom on the nearest whole level. A value outside the
+    // tolerance stays.
+    CameraMomentum snapOnly;
+    snapOnly.bearingSnap = MomentumSnap{.spacing = 360, .tolerance = 7};
+    snapOnly.zoomSnap = MomentumSnap{.spacing = 1, .tolerance = 0.5};
+    snapOnly.pitchSnap = MomentumSnap{.spacing = 90, .tolerance = 7};
+    transform.jumpTo(CameraOptions().withBearing(355).withZoom(7.3).withPitch(30));
+    transform.startMomentum(snapOnly, animation);
+    EXPECT_EQ(finished, 2u);
+    EXPECT_NEAR(util::rad2deg(-transform.getBearing()), 0, 1e-9);
+    EXPECT_NEAR(transform.getZoom(), 7, 1e-9);
+    EXPECT_NEAR(util::rad2deg(transform.getPitch()), 30, 1e-9);
+    EXPECT_FALSE(transform.inTransition());
+
+    // A spacing that doesn't divide the circle still finds the nearest
+    // target around it: 270 is 1 degree from -89.
+    CameraMomentum uneven;
+    uneven.bearingSnap = MomentumSnap{.spacing = 270, .tolerance = 7};
+    transform.jumpTo(CameraOptions().withBearing(-89));
+    transform.startMomentum(uneven, animation);
+    EXPECT_NEAR(util::rad2deg(-transform.getBearing()), -90, 1e-9);
+}
+
+TEST(Transform, MomentumStopsAPartThatLimitsHold) {
+    Transform transform;
+    transform.resize({1000, 1000});
+    transform.setMaxZoom(10);
+    transform.jumpTo(CameraOptions().withZoom(10).withPitch(0));
+    CameraMomentum momentum;
+    momentum.zoomVelocity = 1.0;
+    momentum.zoomDecay.stopSpeed = 0.01;
+    momentum.pitchVelocity = -20.0;
+    std::optional<MomentumEnd> ended;
+    momentum.finishFn = [&](const MomentumEnd& end) { ended = end; };
+    transform.startMomentum(momentum);
+    transform.updateTransitions(transform.getLatestTransitionStart() + Milliseconds(20));
+    EXPECT_FALSE(transform.inTransition());
+    ASSERT_TRUE(ended);
+    EXPECT_EQ(ended->velocity.zoom, 0);
+    EXPECT_NEAR(transform.getZoom(), 10, 1e-9);
+}

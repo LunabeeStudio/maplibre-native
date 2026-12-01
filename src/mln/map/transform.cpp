@@ -13,6 +13,9 @@
 #include <mln/util/platform.hpp>
 
 #include <algorithm>
+#include <array>
+#include <vector>
+#include <iterator>
 #include <cstdio>
 #include <utility>
 #include <numbers>
@@ -569,6 +572,166 @@ ProjectionMode Transform::getProjectionMode() const {
         .withYSkew(state.getYSkew());
 }
 
+// MARK: - Momentum
+
+struct Transform::MomentumState {
+    // How far one part moves, over how long, and along which curve.
+    struct Glide {
+        double distance = 0;
+        Duration duration = Duration::zero();
+        // For friction, the decay rate per second.
+        double rate = 0;
+        // For an eased glide, the curve it follows.
+        std::optional<MomentumDecay::Easing> easing;
+
+        // Plans a release at `speed`, or returns nothing when it doesn't move.
+        static std::optional<Glide> plan(double speed, const MomentumDecay& decay) {
+            if (!(speed > 0.0) || speed < decay.minSpeed) return std::nullopt;
+            speed = std::min(speed, decay.maxSpeed);
+            Glide glide;
+            double seconds = 0.0;
+            if (decay.model == MomentumDecay::Model::Friction) {
+                const double halfLife = std::chrono::duration<double>(decay.halfLife).count();
+                if (!(halfLife > 0.0) || !(decay.stopSpeed > 0.0)) return std::nullopt;
+                glide.rate = std::numbers::ln2 / halfLife;
+                speed = std::min(speed, decay.stopSpeed + glide.rate * decay.maxDistance);
+                if (speed <= decay.stopSpeed) return std::nullopt;
+                seconds = std::log(speed / decay.stopSpeed) / glide.rate;
+                glide.distance = (speed - decay.stopSpeed) / glide.rate;
+            } else {
+                glide.distance = std::min(decay.distance, decay.maxDistance);
+                seconds = std::chrono::duration<double>(decay.duration).count();
+                glide.easing = decay.easing;
+            }
+            // A glide too long for the clock doesn't move. The bound is exclusive,
+            // as in flyTo(), because Duration::max() rounds up as a double.
+            if (!(glide.distance > 0.0) || !(seconds > 0.0) ||
+                seconds >= std::chrono::duration<double>(Duration::max()).count()) {
+                return std::nullopt;
+            }
+            glide.duration = std::chrono::duration_cast<Duration>(std::chrono::duration<double>(seconds));
+            if (glide.duration <= Duration::zero()) return std::nullopt;
+            return glide;
+        }
+
+        // The share of the distance covered after `elapsed`, from 0 to 1.
+        double progress(Duration elapsed) const {
+            if (elapsed >= duration) return 1.0;
+            if (elapsed <= Duration::zero()) return 0.0;
+            const double t = std::chrono::duration<double>(elapsed).count();
+            const double total = std::chrono::duration<double>(duration).count();
+            if (!easing) return std::expm1(-rate * t) / std::expm1(-rate * total);
+            return bezier().solve(t / total, 1e-6);
+        }
+
+        // The share of the distance covered per second after `elapsed`.
+        double speed(Duration elapsed) const {
+            if (elapsed >= duration) return 0.0;
+            const double t = std::max(0.0, std::chrono::duration<double>(elapsed).count());
+            const double total = std::chrono::duration<double>(duration).count();
+            if (!easing) return rate * std::exp(-rate * t) / -std::expm1(-rate * total);
+            // The slope dy/dx of the curve, from its derivatives in its own
+            // parameter, which starts just past 0 where both can be 0.
+            const auto ease = bezier();
+            const double p = std::max(ease.solveCurveX(t / total, 1e-6), 1e-6);
+            const double cy = 3.0 * easing->y1;
+            const double by = 3.0 * (easing->y2 - easing->y1) - cy;
+            const double ay = 1.0 - cy - by;
+            const double dy = (3.0 * ay * p + 2.0 * by) * p + cy;
+            const double dx = ease.sampleCurveDerivativeX(p);
+            return dx > 0.0 ? dy / dx / total : 0.0;
+        }
+
+        util::UnitBezier bezier() const { return {easing->x1, easing->y1, easing->x2, easing->y2}; }
+    };
+
+    struct Part {
+        // The fields that this part needs to keep moving or to settle.
+        uint16_t fields = 0;
+        Glide glide;
+        // The share of the distance already applied.
+        double applied = 0;
+        bool moving = false;
+        // Where the part may settle once it stops moving.
+        std::optional<MomentumSnap> snap;
+        bool snapPending = false;
+        // The change that the settling makes, while it runs, and when it
+        // started.
+        std::optional<double> snapDelta;
+        Duration snapStart = Duration::zero();
+        double snapApplied = 0;
+
+        bool active() const { return moving || snapPending || snapDelta; }
+    };
+
+    CameraMomentum options;
+    // Each part's distance, with its direction.
+    ScreenCoordinate panTotal{0, 0};
+    double zoomTotal = 0;
+    double bearingTotal = 0;
+    double pitchTotal = 0;
+    Part pan;
+    Part zoom;
+    Part bearing;
+    Part pitch;
+    // Whether another command took a field that a moving part needed.
+    bool replaced = false;
+    // When the last frame applied the momentum, from its start.
+    Duration elapsed = Duration::zero();
+
+    std::array<Part*, 4> parts() { return {&pan, &zoom, &bearing, &pitch}; }
+
+    // Stops the parts that lost a field they need, and returns the fields that
+    // the rest still need.
+    uint16_t retain(uint16_t owned) {
+        uint16_t needed = 0;
+        for (auto* part : parts()) {
+            if (!part->active()) continue;
+            if ((part->fields & owned) != part->fields) {
+                if (part->moving || part->snapDelta) replaced = true;
+                part->moving = false;
+                part->snapPending = false;
+                part->snapDelta.reset();
+                continue;
+            }
+            needed |= part->fields;
+        }
+        return needed;
+    }
+
+    // Reports the speed as of the last frame, which left the camera where it
+    // stands.
+    MomentumEnd end() const {
+        MomentumEnd result;
+        result.replaced = replaced;
+        if (pan.moving) {
+            const double share = pan.glide.speed(elapsed);
+            result.velocity.pan = {panTotal.x * share, panTotal.y * share};
+        }
+        if (zoom.moving) result.velocity.zoom = zoomTotal * zoom.glide.speed(elapsed);
+        if (bearing.moving) result.velocity.bearing = bearingTotal * bearing.glide.speed(elapsed);
+        if (pitch.moving) result.velocity.pitch = pitchTotal * pitch.glide.speed(elapsed);
+        return result;
+    }
+};
+
+// The change that `snap` makes to `value`, or zero when it stays. A circular
+// value, the bearing, has its targets within one turn from the offset, and
+// takes the shorter way around to the nearest.
+static double snapDelta(double value, const MomentumSnap& snap, bool circular) {
+    if (!(snap.spacing > 0.0)) return 0.0;
+    double delta = 0.0;
+    if (circular) {
+        const double turn = value - snap.offset - 360.0 * std::floor((value - snap.offset) / 360.0);
+        const double below = std::floor(turn / snap.spacing) * snap.spacing;
+        const double above = std::min(below + snap.spacing, 360.0);
+        delta = turn - below <= above - turn ? below - turn : above - turn;
+    } else {
+        delta = snap.offset + std::round((value - snap.offset) / snap.spacing) * snap.spacing - value;
+    }
+    return std::abs(delta) <= snap.tolerance ? delta : 0.0;
+}
+
 // MARK: - Transition
 
 uint16_t Transform::cameraFields(const CameraOptions& camera) {
@@ -611,14 +774,7 @@ void Transform::startTransition(const CameraOptions& camera,
     transition->duration = latestTransitionDuration = transition->fields ? duration : Duration::zero();
     transition->frame = frame;
 
-    std::vector<std::shared_ptr<Transition>> finished;
-    for (auto& active : transitions) {
-        auto replaced = transition->fields;
-        if (active->coupledFields & replaced) replaced |= active->coupledFields;
-        active->fields &= ~replaced;
-        if (!active->fields) finished.push_back(active);
-    }
-    std::erase_if(transitions, [](const auto& active) { return !active->fields; });
+    auto finished = releaseFields(transition->fields);
     transitions.push_back(transition);
     updateMovementFlags();
     finishTransitions(finished);
@@ -646,6 +802,7 @@ void Transform::applyTransitions(const std::vector<std::shared_ptr<Transition>>&
     for (const auto& transition : transitions) ownedFields |= transition->fields;
 
     for (const auto& transition : active) {
+        if (transition->momentum) continue;
         const double t = transition->duration == Duration::zero()
                              ? 1.0
                              : std::clamp(std::chrono::duration<double>(now - transition->start) /
@@ -699,6 +856,9 @@ void Transform::updateMovementFlags() {
 
 void Transform::finishTransitions(const std::vector<std::shared_ptr<Transition>>& finished) {
     for (const auto& transition : finished) {
+        if (transition->momentum && transition->momentum->options.finishFn) {
+            transition->momentum->options.finishFn(transition->momentum->end());
+        }
         if (transition->animation.transitionFinishFn) transition->animation.transitionFinishFn();
         // This notification ends a command, not necessarily all camera motion.
         observer.onCameraDidChange(transition->duration != Duration::zero() ? MapObserver::CameraChangeMode::Animated
@@ -771,11 +931,17 @@ void Transform::updateTransitions(const TimePoint& now) {
     } guard{updatingTransitions};
 
     const auto active = transitions;
-    applyTransitions(active, now);
+    std::vector<std::shared_ptr<Transition>> absolute;
+    std::copy_if(
+        active.begin(), active.end(), std::back_inserter(absolute), [](const auto& item) { return !item->momentum; });
+    if (!absolute.empty()) applyTransitions(absolute, now);
+    for (const auto& transition : active) {
+        if (transition->momentum) advanceMomentum(*transition, now);
+    }
 
     std::vector<std::shared_ptr<Transition>> finished;
     for (const auto& transition : active) {
-        if (now - transition->start >= transition->duration) {
+        if (now - transition->start >= transition->duration || !transition->fields) {
             std::erase(transitions, transition);
             finished.push_back(transition);
         }
@@ -784,7 +950,7 @@ void Transform::updateTransitions(const TimePoint& now) {
 
     for (const auto& transition : active) {
         if (std::find(transitions.begin(), transitions.end(), transition) == transitions.end()) continue;
-        if (transition->animation.transitionFrameFn) {
+        if (transition->animation.transitionFrameFn && transition->duration != Duration::zero()) {
             const double t = std::clamp(std::chrono::duration<double>(now - transition->start) /
                                             std::chrono::duration<double>(transition->duration),
                                         0.0,
@@ -795,6 +961,284 @@ void Transform::updateTransitions(const TimePoint& now) {
     if (!transitions.empty()) observer.onCameraIsChanging();
 
     finishTransitions(finished);
+}
+
+std::vector<std::shared_ptr<Transform::Transition>> Transform::releaseFields(uint16_t fields) {
+    std::vector<std::shared_ptr<Transition>> finished;
+    for (auto& active : transitions) {
+        auto replaced = fields;
+        if (active->coupledFields & replaced) replaced |= active->coupledFields;
+        active->fields &= ~replaced;
+        if (active->momentum) active->fields = active->momentum->retain(active->fields);
+        if (!active->fields) finished.push_back(active);
+    }
+    std::erase_if(transitions, [](const auto& active) { return !active->fields; });
+    return finished;
+}
+
+// The value that a part of a momentum moves, for its snap.
+static double momentumValue(const TransformState& state, size_t part) {
+    switch (part) {
+        case 1:
+            return state.getZoom();
+        case 2:
+            return -util::rad2deg(state.getBearing());
+        default:
+            return util::rad2deg(state.getPitch());
+    }
+}
+
+void Transform::startMomentum(const CameraMomentum& options, const AnimationOptions& animation) {
+    auto momentum = std::make_shared<MomentumState>();
+    momentum->options = options;
+    uint16_t moving = 0;
+    uint16_t settling = 0;
+    Duration motion = Duration::zero();
+    using Glide = MomentumState::Glide;
+    if (options.panVelocity) {
+        const double speed = std::hypot(options.panVelocity->x, options.panVelocity->y);
+        if (const auto glide = Glide::plan(speed, options.panDecay)) {
+            momentum->pan = {.fields = Center, .glide = *glide, .moving = true};
+            moving |= Center;
+            motion = glide->duration;
+            const double scale = glide->distance / speed;
+            momentum->panTotal = {options.panVelocity->x * scale, options.panVelocity->y * scale};
+        }
+    }
+    struct Scalar {
+        MomentumState::Part& part;
+        double& total;
+        const std::optional<double>& velocity;
+        const MomentumDecay& decay;
+        const std::optional<ScreenCoordinate>& anchor;
+        const std::optional<MomentumSnap>& snap;
+        uint16_t field;
+    };
+    const std::array<Scalar, 3> scalars{{
+        {momentum->zoom, momentum->zoomTotal, options.zoomVelocity, options.zoomDecay, options.zoomAnchor,
+         options.zoomSnap, Zoom},
+        {momentum->bearing, momentum->bearingTotal, options.bearingVelocity, options.bearingDecay,
+         options.bearingAnchor, options.bearingSnap, Bearing},
+        {momentum->pitch, momentum->pitchTotal, options.pitchVelocity, options.pitchDecay, options.pitchAnchor,
+         options.pitchSnap, Pitch},
+    }};
+    bool instant = true;
+    for (size_t i = 0; i < scalars.size(); ++i) {
+        const auto& scalar = scalars[i];
+        auto& part = scalar.part;
+        part.fields = scalar.field | (scalar.anchor ? Center : 0);
+        const auto glide = scalar.velocity ? Glide::plan(std::abs(*scalar.velocity), scalar.decay) : std::nullopt;
+        if (glide) {
+            part.glide = *glide;
+            part.moving = true;
+            moving |= part.fields;
+            motion = std::max(motion, glide->duration);
+            scalar.total = std::copysign(glide->distance, *scalar.velocity);
+        }
+        // Without motion, a part settles only if it is near a target now.
+        part.snap = scalar.snap;
+        part.snapPending = scalar.snap &&
+                           (part.moving || snapDelta(momentumValue(state, i + 1), *scalar.snap, i == 1) != 0.0);
+        if (part.snapPending) {
+            settling |= part.fields;
+            if (scalar.snap->duration != Duration::zero()) instant = false;
+        }
+    }
+
+    auto transition = std::make_shared<Transition>(animation);
+    transition->fields = moving | settling;
+    transition->coupledFields = 0;
+    transition->movingFields = moving;
+    transition->momentum = momentum;
+    transition->start = latestTransitionStart = Clock::now();
+    transition->duration = latestTransitionDuration = motion;
+
+    // A momentum that doesn't move ends at once, without a camera change, and
+    // instant snaps without motion settle at once.
+    if (!moving && (!settling || instant)) {
+        if (settling) {
+            auto finished = releaseFields(settling);
+            updateMovementFlags();
+            finishTransitions(finished);
+            observer.onCameraWillChange(MapObserver::CameraChangeMode::Immediate);
+            for (size_t i = 0; i < scalars.size(); ++i) {
+                auto& part = scalars[i].part;
+                if (!part.snapPending) continue;
+                part.snapPending = false;
+                stepScalar(i + 1, snapDelta(momentumValue(state, i + 1), *part.snap, i == 1), scalars[i].anchor);
+            }
+        }
+        if (options.finishFn) options.finishFn(momentum->end());
+        if (animation.transitionFinishFn) animation.transitionFinishFn();
+        if (settling) observer.onCameraDidChange(MapObserver::CameraChangeMode::Immediate);
+        return;
+    }
+
+    auto finished = releaseFields(transition->fields);
+    transitions.push_back(transition);
+    updateMovementFlags();
+    finishTransitions(finished);
+
+    // Finish callbacks may replace or cancel the momentum.
+    if (std::find(transitions.begin(), transitions.end(), transition) == transitions.end()) return;
+    observer.onCameraWillChange(MapObserver::CameraChangeMode::Animated);
+}
+
+bool Transform::stepScalar(size_t part, double amount, const std::optional<ScreenCoordinate>& anchor) {
+    switch (part) {
+        case 1:
+            return stepZoom(amount, anchor);
+        case 2:
+            stepBearing(amount, anchor);
+            return true;
+        default:
+            return stepPitch(amount, anchor);
+    }
+}
+
+void Transform::advanceMomentum(Transition& transition, const TimePoint& now) {
+    auto& momentum = *transition.momentum;
+    const auto elapsed = now - transition.start;
+    momentum.elapsed = elapsed;
+
+    const auto advance = [&](MomentumState::Part& part) -> double {
+        if (!part.moving) return 0.0;
+        const double progress = part.glide.progress(elapsed);
+        const double fraction = progress - part.applied;
+        part.applied = progress;
+        if (progress >= 1.0) part.moving = false;
+        return fraction;
+    };
+    // A part that bounds or limits hold in place stops.
+    if (const double fraction = advance(momentum.pan); fraction != 0.0) {
+        if (!stepPan({momentum.panTotal.x * fraction, momentum.panTotal.y * fraction})) momentum.pan.moving = false;
+    }
+    const std::array<std::tuple<MomentumState::Part*, double, const std::optional<ScreenCoordinate>*>, 3> scalars{{
+        {&momentum.zoom, momentum.zoomTotal, &momentum.options.zoomAnchor},
+        {&momentum.bearing, momentum.bearingTotal, &momentum.options.bearingAnchor},
+        {&momentum.pitch, momentum.pitchTotal, &momentum.options.pitchAnchor},
+    }};
+    for (size_t i = 0; i < scalars.size(); ++i) {
+        auto& [part, total, anchor] = scalars[i];
+        if (const double fraction = advance(*part); fraction != 0.0) {
+            if (!stepScalar(i + 1, total * fraction, *anchor)) part->moving = false;
+        }
+        // The part settles once it stops moving, which can be before its
+        // planned end when bounds, limits, or commands stopped it.
+        if (part->snapPending && !part->moving) {
+            part->snapPending = false;
+            const double delta = snapDelta(momentumValue(state, i + 1), *part->snap, i == 1);
+            if (delta != 0.0) {
+                part->snapDelta = delta;
+                part->snapStart = elapsed;
+                transition.duration = std::max(transition.duration, elapsed + part->snap->duration);
+                transition.movingFields |= part->fields;
+            }
+        }
+        if (part->snapDelta) {
+            const auto duration = part->snap->duration;
+            const double t = duration == Duration::zero()
+                                 ? 1.0
+                                 : std::clamp(std::chrono::duration<double>(elapsed - part->snapStart) /
+                                                  std::chrono::duration<double>(duration),
+                                              0.0,
+                                              1.0);
+            const double eased = t >= 1.0 ? 1.0 : util::DEFAULT_TRANSITION_EASE.solve(t, 0.001);
+            const double fraction = eased - part->snapApplied;
+            part->snapApplied = eased;
+            const bool moved = fraction == 0.0 || stepScalar(i + 1, *part->snapDelta * fraction, *anchor);
+            if (t >= 1.0 || !moved) part->snapDelta.reset();
+        }
+    }
+
+    // Parts that ran to their end give up their fields.
+    transition.fields = momentum.retain(transition.fields);
+}
+
+bool Transform::stepPan(const ScreenCoordinate& offset) {
+    // Each step moves the content no farther than a drag moves it in one
+    // event, so the travel on screen stays even at high pitch. A frame that
+    // would need more steps than a frame can afford takes longer ones.
+    constexpr double maxStep = 16.0;
+    constexpr double maxSteps = 100.0;
+    const double distance = std::hypot(offset.x, offset.y);
+    if (!(distance > 0.0)) return true;
+    const LatLng before = getLatLng(LatLng::Unwrapped);
+    const double altitude = state.getCenterAltitude();
+    const double steps = std::min(std::ceil(distance / maxStep), maxSteps);
+    const ScreenCoordinate step{offset.x / steps, offset.y / steps};
+    const bool bounded = state.getLatLngBounds() != LatLngBounds();
+    for (double i = 0; i < steps; ++i) {
+        const ScreenCoordinate point =
+            state.getEdgeInsets().getCenter(state.getSize().width, state.getSize().height) - step;
+        const LatLng unwrapped = screenCoordinateToLatLng(point, LatLng::Unwrapped);
+        CameraOptions camera = CameraOptions().withCenter(bounded ? unwrapped : unwrapped.wrapped());
+        double zoom = state.getZoom();
+        state.constrainCameraAndZoomToBounds(camera, zoom);
+        state.setLatLngZoom(*camera.center, zoom);
+    }
+    state.setCenterAltitude(altitude);
+    return getLatLng(LatLng::Unwrapped) != before;
+}
+
+bool Transform::stepZoom(double zoom, const std::optional<ScreenCoordinate>& anchor) {
+    const double before = state.getZoom();
+    const double altitude = state.getCenterAltitude();
+    std::optional<ScreenCoordinate> point;
+    LatLng anchorLatLng;
+    if (anchor) {
+        point = ScreenCoordinate{anchor->x, state.getSize().height - anchor->y};
+        anchorLatLng = state.screenCoordinateToLatLng(*point);
+    }
+    double target = util::clamp(state.getZoom() + zoom, state.getMinZoom(), state.getMaxZoom());
+    CameraOptions camera = CameraOptions().withCenter(getLatLng(LatLng::Unwrapped));
+    state.constrainCameraAndZoomToBounds(camera, target);
+    state.setLatLngZoom(*camera.center, target);
+    // The altitude in meters holds before the anchor correction, which reads
+    // the projection, and through the correction's change of center.
+    state.setCenterAltitude(altitude);
+    if (point) {
+        state.moveLatLng(anchorLatLng, *point);
+        state.setCenterAltitude(altitude);
+    }
+    return state.getZoom() != before;
+}
+
+void Transform::stepBearing(double bearing, const std::optional<ScreenCoordinate>& anchor) {
+    std::optional<ScreenCoordinate> point;
+    LatLng anchorLatLng;
+    if (anchor) {
+        point = ScreenCoordinate{anchor->x, state.getSize().height - anchor->y};
+        anchorLatLng = state.screenCoordinateToLatLng(*point);
+    }
+    constexpr double pi = std::numbers::pi;
+    state.setBearing(util::wrap(state.getBearing() - util::deg2rad(bearing), -pi, pi));
+    if (point) {
+        // Moving the center keeps the altitude in pixels, so restore it in meters.
+        const double altitude = state.getCenterAltitude();
+        state.moveLatLng(anchorLatLng, *point);
+        state.setCenterAltitude(altitude);
+    }
+}
+
+bool Transform::stepPitch(double pitch, const std::optional<ScreenCoordinate>& anchor) {
+    std::optional<ScreenCoordinate> point;
+    LatLng anchorLatLng;
+    if (anchor) {
+        point = ScreenCoordinate{anchor->x, state.getSize().height - anchor->y};
+        anchorLatLng = state.screenCoordinateToLatLng(*point);
+    }
+    const double before = state.getPitch();
+    state.setPitch(util::clamp(
+        before + util::deg2rad(pitch), state.getMinPitch(), getMaxPitchForEdgeInsets(state.getEdgeInsets())));
+    if (state.getPitch() == before) return false;
+    if (point) {
+        // Moving the center keeps the altitude in pixels, so restore it in meters.
+        const double altitude = state.getCenterAltitude();
+        state.moveLatLng(anchorLatLng, *point);
+        state.setCenterAltitude(altitude);
+    }
+    return true;
 }
 
 void Transform::cancelTransitions() {
