@@ -265,12 +265,12 @@ std::optional<mln::Value> serializeLegacyFilter(const Convertible& values) {
         for (std::size_t i = 0; i < arrayLength(values); ++i) {
             auto arrayValue = serializeLegacyFilter(arrayMember(values, i));
             if (arrayValue) {
-                result.push_back(*arrayValue);
+                result.push_back(std::move(*arrayValue));
             } else {
                 result.emplace_back(NullValue());
             }
         }
-        return mln::Value(result);
+        return mln::Value(std::move(result));
     }
     return toValue(values);
 }

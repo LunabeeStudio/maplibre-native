@@ -75,6 +75,22 @@ TEST(Expression, ParsingLimitsNestingDepth) {
     EXPECT_NE(errors(R"(["literal", )" + nest(64, "[", "", "]") + "]").find(tooDeep), std::string::npos);
 }
 
+TEST(Expression, LiteralKeepsNestedValues) {
+    const std::string json = R"(["literal",{"a":[1,[2,{"b":"c"}]],"d":[[],{}]}])";
+    JSDocument document;
+    document.Parse<0>(json);
+    const JSValue* expression = &document;
+    expression::ParsingContext ctx;
+    auto parsed = ctx.parseExpression(conversion::Convertible(expression));
+    ASSERT_TRUE(parsed);
+
+    const mln::Value expected = std::vector<mln::Value>{
+        std::string("literal"),
+        PropertyMap{{"a", std::vector<mln::Value>{1.0, std::vector<mln::Value>{2.0, PropertyMap{{"b", std::string("c")}}}}},
+                    {"d", std::vector<mln::Value>{std::vector<mln::Value>{}, PropertyMap{}}}}};
+    EXPECT_EQ((*parsed)->serialize(), expected);
+}
+
 class ExpressionEqualityTest : public ::testing::TestWithParam<std::string> {};
 
 TEST_P(ExpressionEqualityTest, ExpressionEquality) {

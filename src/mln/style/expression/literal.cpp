@@ -31,14 +31,14 @@ std::optional<Value> parseValue(const Convertible& value, ParsingContext& ctx, s
                        if (!error) {
                            std::optional<Value> memberValue = parseValue(v, ctx, depth + 1);
                            if (memberValue) {
-                               result.emplace(k, *memberValue);
+                               result.emplace(k, std::move(*memberValue));
                            } else {
                                error = true;
                            }
                        }
                        return {};
                    });
-        return error ? std::optional<Value>() : std::optional<Value>(result);
+        return error ? std::optional<Value>() : std::optional<Value>(std::move(result));
     }
 
     if (isArray(value)) {
@@ -47,12 +47,12 @@ std::optional<Value> parseValue(const Convertible& value, ParsingContext& ctx, s
         for (std::size_t i = 0; i < length; i++) {
             std::optional<Value> item = parseValue(arrayMember(value, i), ctx, depth + 1);
             if (item) {
-                result.emplace_back(*item);
+                result.emplace_back(std::move(*item));
             } else {
                 return std::optional<Value>();
             }
         }
-        return std::optional<Value>(result);
+        return std::optional<Value>(std::move(result));
     }
 
     std::optional<mln::Value> v = toValue(value);
