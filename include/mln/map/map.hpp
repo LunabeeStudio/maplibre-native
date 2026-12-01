@@ -64,6 +64,10 @@ public:
 
     // Transition
     void cancelTransitions();
+    /// Cancels the commands whose AnimationOptions::transitionId equals
+    /// `transitionId`, and leaves the others running. Requests an update only
+    /// when a command ended.
+    void cancelTransitions(uint64_t transitionId);
     void setGestureInProgress(bool);
     bool isGestureInProgress() const;
     bool isRotating() const;

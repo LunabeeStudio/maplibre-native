@@ -796,6 +796,19 @@ void Transform::cancelTransitions() {
     finishTransitions(finished);
 }
 
+bool Transform::cancelTransitions(uint64_t transitionId) {
+    std::vector<std::shared_ptr<Transition>> finished;
+    std::erase_if(transitions, [&](const auto& transition) {
+        if (transition->animation.transitionId != transitionId) return false;
+        finished.push_back(transition);
+        return true;
+    });
+    if (finished.empty()) return false;
+    updateMovementFlags();
+    finishTransitions(finished);
+    return true;
+}
+
 void Transform::setGestureInProgress(bool inProgress) {
     state.setGestureInProgress(inProgress);
 }

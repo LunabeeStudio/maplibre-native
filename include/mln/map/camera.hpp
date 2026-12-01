@@ -131,6 +131,11 @@ struct AnimationOptions {
         be animating when this callback runs. */
     std::function<void()> transitionFinishFn;
 
+    /** Caller-chosen identity of the command, which
+        Map::cancelTransitions(uint64_t) matches. Several commands may share
+        one. */
+    std::optional<uint64_t> transitionId;
+
     /** Creates an animation with no options specified. */
     AnimationOptions() = default;
 

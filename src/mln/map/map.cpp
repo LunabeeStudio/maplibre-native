@@ -122,6 +122,10 @@ void Map::cancelTransitions() {
     impl->onUpdate();
 }
 
+void Map::cancelTransitions(uint64_t transitionId) {
+    if (impl->transform.cancelTransitions(transitionId)) impl->onUpdate();
+}
+
 void Map::setGestureInProgress(bool inProgress) {
     impl->transform.setGestureInProgress(inProgress);
     impl->onUpdate();

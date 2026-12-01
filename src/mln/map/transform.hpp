@@ -131,6 +131,10 @@ public:
     /// ease writes its own altitude, so the caller lifts again after each frame. Inert when the center
     /// is already that high.
     bool liftCenterAltitude(double altitudeMeters);
+    // Cancels the commands whose AnimationOptions::transitionId equals
+    // `transitionId`, leaves the others running, and returns whether any
+    // command ended.
+    bool cancelTransitions(uint64_t transitionId);
 
     // Gesture
     void setGestureInProgress(bool);
