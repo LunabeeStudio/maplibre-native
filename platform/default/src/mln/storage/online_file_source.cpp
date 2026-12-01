@@ -47,7 +47,7 @@ struct OnlineFileRequest {
     void schedule(Duration timeout);
     void completed(Response);
 
-    void setTransformedURL(const std::string& url);
+    void setTransformResult(ResourceTransform::Result result);
     ActorRef<OnlineFileRequest> actor();
     void onCancel(std::function<void()>);
 
@@ -71,6 +71,12 @@ struct OnlineFileRequest {
     uint32_t failedRequests = 0;
     Response::Error::Reason failedRequestReason = Response::Error::Reason::Success;
     std::optional<Timestamp> retryAfter;
+
+    // Whether the resource transform is computing the URL to load.
+    bool transforming = false;
+    // Whether the resource transform failed the request. A retry calls the
+    // transform again instead of loading the original URL.
+    bool transformFailed = false;
 };
 
 class OnlineFileSourceThread {
@@ -101,13 +107,19 @@ public:
 
     void add(OnlineFileRequest* req) {
         allRequests.insert(req);
+        transform(req);
+    }
+
+    void transform(OnlineFileRequest* req) {
+        req->transformFailed = false;
         if (resourceTransform) {
             // Request the ResourceTransform actor a new url and replace the
             // resource url with the transformed one before proceeding to
             // schedule the request.
+            req->transforming = true;
             resourceTransform.transform(
-                req->resource.kind, req->resource.url, [ref = req->actor()](const std::string& url) {
-                    ref.invoke(&OnlineFileRequest::setTransformedURL, url);
+                req->resource.kind, req->resource.url, [ref = req->actor()](ResourceTransform::Result result) {
+                    ref.invoke(&OnlineFileRequest::setTransformResult, std::move(result));
                 });
         } else {
             req->activate();
@@ -515,7 +527,7 @@ void OnlineFileRequest::activate() {
 }
 
 void OnlineFileRequest::schedule(Duration timeout) {
-    if (impl.isPending(this) || impl.isActive(this)) {
+    if (transforming || impl.isPending(this) || impl.isActive(this)) {
         // There's already a request in progress; don't start another one.
         return;
     }
@@ -533,7 +545,13 @@ void OnlineFileRequest::schedule(Duration timeout) {
         timeout = Duration::max();
     }
 
-    timer.start(timeout, Duration::zero(), [&] { impl.activateOrQueueRequest(this); });
+    timer.start(timeout, Duration::zero(), [&] {
+        if (transformFailed) {
+            impl.transform(this);
+        } else {
+            impl.activateOrQueueRequest(this);
+        }
+    });
 }
 
 Duration OnlineFileRequest::getUpdateInterval(std::optional<Timestamp> expires) const {
@@ -622,9 +640,18 @@ void OnlineFileRequest::networkIsReachableAgain() {
     }
 }
 
-void OnlineFileRequest::setTransformedURL(const std::string& url) {
-    resource.url = url;
-    activate();
+void OnlineFileRequest::setTransformResult(ResourceTransform::Result result) {
+    transforming = false;
+    if (result) {
+        resource.url = std::move(*result);
+        activate();
+        return;
+    }
+
+    transformFailed = true;
+    Response response;
+    response.error = std::make_unique<Response::Error>(std::move(result.error()));
+    completed(std::move(response));
 }
 
 ActorRef<OnlineFileRequest> OnlineFileRequest::actor() {

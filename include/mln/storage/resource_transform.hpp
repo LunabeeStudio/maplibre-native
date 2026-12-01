@@ -1,6 +1,8 @@
 #pragma once
 
 #include <mln/storage/resource.hpp>
+#include <mln/storage/response.hpp>
+#include <mln/util/expected.hpp>
 
 #include <functional>
 #include <string>
@@ -9,7 +11,11 @@ namespace mln {
 
 class ResourceTransform {
 public:
-    using FinishedCallback = std::function<void(const std::string&)>;
+    // The URL to load instead, or the error to fail the request with. A failed
+    // request is never sent. When the error's reason allows a retry, the retry
+    // calls the transform again.
+    using Result = expected<std::string, Response::Error>;
+    using FinishedCallback = std::function<void(Result)>;
     using TransformCallback = std::function<void(Resource::Kind kind, const std::string& url, FinishedCallback)>;
 
     ResourceTransform(TransformCallback = {});
