@@ -123,7 +123,7 @@ protected:
     std::vector<LayerTweakerWeakPtr> layerTweakers;
     std::string name;
     bool renderToTerrain;
-    gfx::ContextObserver* observer;
+    gfx::ContextObserver* observer = &gfx::Context::nullObserver;
 };
 
 /**

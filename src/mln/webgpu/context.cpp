@@ -141,6 +141,7 @@ TileLayerGroupPtr Context::createTileLayerGroup(int32_t layerIndex,
                                                 bool renderToTerrain) {
     auto tileLayerGroup = std::make_shared<webgpu::TileLayerGroup>(
         layerIndex, initialCapacity, std::move(name), renderToTerrain);
+    tileLayerGroup->setObserver(observer);
     return tileLayerGroup;
 }
 
@@ -150,6 +151,7 @@ LayerGroupPtr Context::createLayerGroup(int32_t layerIndex,
                                         bool renderToTerrain) {
     auto layerGroup = std::make_shared<webgpu::LayerGroup>(
         layerIndex, initialCapacity, std::move(name), renderToTerrain);
+    layerGroup->setObserver(observer);
     return layerGroup;
 }
 
