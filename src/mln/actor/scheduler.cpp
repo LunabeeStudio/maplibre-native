@@ -26,6 +26,12 @@ void Scheduler::SetCurrent(Scheduler* scheduler) {
 
 Scheduler* Scheduler::GetCurrent(bool init) {
     if (!localScheduler && init) {
+        // Preserve thread-exit cleanup when static destructors are disabled.
+#if defined(__has_cpp_attribute)
+#if __has_cpp_attribute(clang::always_destroy)
+        [[clang::always_destroy]]
+#endif
+#endif
         static thread_local util::RunLoop runLoop;
         SetCurrent(&runLoop);
     }
