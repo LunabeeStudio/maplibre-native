@@ -21,6 +21,8 @@ using GlobalStateMap = mapbox::base::ValueObject;                          // <p
 class Feature : public GeoJSONFeature {
 public:
     std::string source;
+    /// The source layer a vector tile feature came from. Empty for sources
+    /// without source layers, such as GeoJSON.
     std::string sourceLayer;
     /// The style layer a rendered-feature query matched. A feature that
     /// several layers render is returned once per layer. Empty for features

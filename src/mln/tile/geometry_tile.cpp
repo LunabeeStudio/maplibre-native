@@ -596,7 +596,8 @@ void GeometryTile::querySourceFeatures(std::vector<Feature>& result,
                     continue;
                 }
 
-                result.emplace_back(convertFeature(*feature, id.canonical));
+                auto& converted = result.emplace_back(convertFeature(*feature, id.canonical));
+                converted.sourceLayer = sourceLayer;
             }
         }
     }
