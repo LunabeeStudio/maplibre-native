@@ -21,9 +21,11 @@ namespace {
 GlyphManagerObserver nullObserver;
 }
 
-GlyphManager::GlyphManager(std::unique_ptr<LocalGlyphRasterizer> localGlyphRasterizer_)
+GlyphManager::GlyphManager(std::unique_ptr<LocalGlyphRasterizer> localGlyphRasterizer_,
+                           std::shared_ptr<GlyphCache> glyphCache_)
     : observer(&nullObserver),
-      localGlyphRasterizer(std::move(localGlyphRasterizer_)) {}
+      localGlyphRasterizer(std::move(localGlyphRasterizer_)),
+      glyphCache(glyphCache_ ? std::move(glyphCache_) : std::make_shared<GlyphCache>()) {}
 
 GlyphManager::~GlyphManager() {
     hbShapers.clear(); // clear harfbuzz + freetype face before library;
@@ -140,11 +142,22 @@ void GlyphManager::processResponse(const Response& res, const FontStack& fontSta
                 error = std::current_exception();
             }
 
-            for (auto& glyph : glyphs) {
-                auto id = glyph.id;
-                if (!localGlyphRasterizer->canRasterizeGlyph(fontStack, id)) {
-                    entry.glyphs.erase(id);
-                    entry.glyphs.emplace(id, makeMutable<Glyph>(std::move(glyph)));
+            if (range.type == GlyphIDType::FontPBF) {
+                GlyphCache::Range rangeGlyphs;
+                for (auto& glyph : glyphs) {
+                    auto id = glyph.id;
+                    if (!localGlyphRasterizer->canRasterizeGlyph(fontStack, id)) {
+                        rangeGlyphs.insert_or_assign(id, glyphCache->intern(std::move(glyph)));
+                    }
+                }
+                request.glyphs = glyphCache->intern(std::move(rangeGlyphs));
+            } else {
+                for (auto& glyph : glyphs) {
+                    auto id = glyph.id;
+                    if (!localGlyphRasterizer->canRasterizeGlyph(fontStack, id)) {
+                        entry.glyphs.erase(id);
+                        entry.glyphs.emplace(id, makeMutable<Glyph>(std::move(glyph)));
+                    }
                 }
             }
         }
@@ -189,6 +202,7 @@ void GlyphManager::setObserver(GlyphManagerObserver* observer_) {
 }
 
 void GlyphManager::notify(GlyphRequestor& requestor, const GlyphDependencies& glyphDependencies) {
+    std::scoped_lock readWriteLock(rwLock);
     GlyphMap response;
 
     for (const auto& dependency : glyphDependencies.glyphs) {
@@ -199,12 +213,7 @@ void GlyphManager::notify(GlyphRequestor& requestor, const GlyphDependencies& gl
         Entry& entry = entries[fontStack];
 
         for (const auto& glyphID : glyphIDs) {
-            auto it = entry.glyphs.find(glyphID);
-            if (it != entry.glyphs.end()) {
-                glyphs.emplace(*it);
-            } else {
-                glyphs.emplace(glyphID, std::nullopt);
-            }
+            glyphs.emplace(glyphID, findGlyph(entry, glyphID));
         }
     }
 
@@ -244,9 +253,27 @@ bool GlyphManager::loadHBShaper(const FontStack& fontStack, GlyphIDType type, co
     return true;
 }
 
+std::optional<Immutable<Glyph>> GlyphManager::findGlyph(const Entry& entry, GlyphID glyphID) const {
+    if (auto it = entry.glyphs.find(glyphID); it != entry.glyphs.end()) {
+        return it->second;
+    }
+    if (glyphID.complex.type != GlyphIDType::FontPBF) {
+        return std::nullopt;
+    }
+    auto range = entry.ranges.find(getGlyphRange(glyphID));
+    if (range == entry.ranges.end() || !range->second.glyphs) {
+        return std::nullopt;
+    }
+    if (auto it = range->second.glyphs->find(glyphID); it != range->second.glyphs->end()) {
+        return it->second;
+    }
+    return std::nullopt;
+}
+
 Immutable<Glyph> GlyphManager::getGlyph(const FontStack& fontStack, GlyphID glyphID) {
+    std::scoped_lock readWriteLock(rwLock);
     auto& entry = entries[fontStack];
-    if (entry.glyphs.contains(glyphID)) return entry.glyphs.at(glyphID);
+    if (auto glyph = findGlyph(entry, glyphID)) return *glyph;
 
     if (glyphID.complex.type != FontPBF) {
         auto shaper = getHBShaper(fontStack, glyphID.complex.type);
