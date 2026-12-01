@@ -100,6 +100,12 @@ public:
           retainFeaturesById(parameters.retainFeaturesById) {
         assert(!group.empty());
         auto leaderLayerProperties = staticImmutableCast<LayerPropertiesType>(group.front());
+        // An empty image name means no pattern, so it is neither requested nor reported missing.
+        const auto addPatternDependency = [&](const std::string& imageID) {
+            if (!imageID.empty()) {
+                layoutParameters.imageDependencies.emplace(imageID, ImageType::Pattern);
+            }
+        };
         PropertyEvaluationParameters evaluationParameters(zoom);
         evaluationParameters.globalState = parameters.globalState;
         layout = leaderLayerProperties->layerImpl().layout.evaluate(evaluationParameters);
@@ -118,8 +124,8 @@ public:
                 hasPattern = true;
             } else if (!constantPattern.to.id().empty()) {
                 hasPattern = true;
-                layoutParameters.imageDependencies.emplace(constantPattern.to.id(), ImageType::Pattern);
-                layoutParameters.imageDependencies.emplace(constantPattern.from.id(), ImageType::Pattern);
+                addPatternDependency(constantPattern.to.id());
+                addPatternDependency(constantPattern.from.id());
             }
             layerPropertiesMap.emplace(layerId, layerProperties);
         }
@@ -162,9 +168,9 @@ public:
                                                                       parameters.tileID.canonical,
                                                                       PatternPropertyType::defaultValue());
 
-                            layoutParameters.imageDependencies.emplace(min.to.id(), ImageType::Pattern);
-                            layoutParameters.imageDependencies.emplace(mid.to.id(), ImageType::Pattern);
-                            layoutParameters.imageDependencies.emplace(max.to.id(), ImageType::Pattern);
+                            addPatternDependency(min.to.id());
+                            addPatternDependency(mid.to.id());
+                            addPatternDependency(max.to.id());
                             patternDependencyMap.emplace(layerId,
                                                          PatternDependency{min.to.id(), mid.to.id(), max.to.id()});
                         }
