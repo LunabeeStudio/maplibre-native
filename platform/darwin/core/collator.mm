@@ -1,6 +1,6 @@
 #include <mln/i18n/collator.hpp>
 
-#include <sstream>
+#include "utf8.hpp"
 
 #import <Foundation/Foundation.h>
 
@@ -12,8 +12,9 @@ public:
   Impl(bool caseSensitive, bool diacriticSensitive, const std::optional<std::string>& locale_)
       : options((caseSensitive ? 0 : NSCaseInsensitiveSearch) |
                 (diacriticSensitive ? 0 : NSDiacriticInsensitiveSearch)),
-        locale(locale_ ? [[NSLocale alloc] initWithLocaleIdentifier:@((*locale_).c_str())]
-                       : [NSLocale currentLocale]) {}
+        locale(locale_
+                   ? [[NSLocale alloc] initWithLocaleIdentifier:detail::stringFromUTF8(*locale_)]
+                   : [NSLocale currentLocale]) {}
 
   bool operator==(const Impl& other) const {
     return options == other.options &&
@@ -21,8 +22,8 @@ public:
   }
 
   int compare(const std::string& lhs, const std::string& rhs) const {
-    NSString* nsLhs = @(lhs.c_str());
-    NSString* nsRhs = @(rhs.c_str());
+    NSString* nsLhs = detail::stringFromUTF8(lhs);
+    NSString* nsRhs = detail::stringFromUTF8(rhs);
     // Limiting the compare range to the length of the LHS seems weird, but
     // experimentally we've checked that if LHS is a prefix of RHS compare returns -1
     // https://developer.apple.com/documentation/foundation/nsstring/1414561-compare

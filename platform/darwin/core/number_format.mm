@@ -2,6 +2,8 @@
 
 #include <mln/i18n/number_format.hpp>
 
+#include "utf8.hpp"
+
 namespace mln {
 namespace platform {
 
@@ -12,12 +14,11 @@ std::string formatNumber(double number, const std::string& localeId, const std::
   NSNumberFormatter* numberFormatter = [[NSNumberFormatter alloc] init];
 
   numberFormatter.locale =
-      !localeId.empty() ? [NSLocale localeWithLocaleIdentifier:@(localeId.c_str())] : nil;
-  numberFormatter.currencyCode = !currency.empty() ? @(currency.c_str()) : nil;
+      !localeId.empty() ? [NSLocale localeWithLocaleIdentifier:detail::stringFromUTF8(localeId)]
+                        : nil;
+  numberFormatter.currencyCode = !currency.empty() ? detail::stringFromUTF8(currency) : nil;
 
   if (currency.empty()) {
-    numberFormatter.minimumFractionDigits = minFractionDigits.value_or(0);
-    numberFormatter.maximumFractionDigits = maxFractionDigits.value_or(3);
     numberFormatter.numberStyle = NSNumberFormatterDecimalStyle;
   } else {
     numberFormatter.numberStyle = NSNumberFormatterCurrencyStyle;
@@ -28,9 +29,24 @@ std::string formatNumber(double number, const std::string& localeId, const std::
       numberFormatter.maximumFractionDigits = *maxFractionDigits;
     }
   }
+  if (minFractionDigits) {
+    numberFormatter.minimumFractionDigits = *minFractionDigits;
+    if (!maxFractionDigits && numberFormatter.maximumFractionDigits < *minFractionDigits) {
+      numberFormatter.maximumFractionDigits = *minFractionDigits;
+    }
+  }
+  if (maxFractionDigits) {
+    numberFormatter.maximumFractionDigits = *maxFractionDigits;
+    if (!minFractionDigits && numberFormatter.minimumFractionDigits > *maxFractionDigits) {
+      numberFormatter.minimumFractionDigits = *maxFractionDigits;
+    }
+  }
   NSString* formatted = [numberFormatter stringFromNumber:@(number)];
-  std::string result = std::string([formatted UTF8String]);
-  return result;
+  const char* utf8 = formatted.UTF8String;
+  if (!utf8) {
+    throw util::LocaleException("Platform number formatting failed");
+  }
+  return std::string(utf8, [formatted lengthOfBytesUsingEncoding:NSUTF8StringEncoding]);
 }
 
 }  // namespace platform
