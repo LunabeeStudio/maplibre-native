@@ -3,6 +3,8 @@
 #include <mln/map/transform.hpp>
 #include <mln/math/angles.hpp>
 
+#include <cmath>
+
 namespace mln {
 
 MapProjection::MapProjection(const Map& map)
