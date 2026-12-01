@@ -26,8 +26,10 @@
 #include <mln/renderer/render_target.hpp>
 #include <mln/shaders/gl/shader_program_gl.hpp>
 
+#include <algorithm>
 #include <cstring>
 #include <iterator>
+#include <limits>
 
 namespace mln {
 namespace gl {
@@ -785,10 +787,26 @@ void Context::setStencilMode(const gfx::StencilMode& stencil) {
     }
 }
 
-bool Context::hasStencilBuffer() const {
-    GLint bits = 0;
-    MBGL_CHECK_ERROR(glGetIntegerv(GL_STENCIL_BITS, &bits));
-    return bits > 0;
+bool Context::hasStencilBuffer() {
+    const auto query = [] {
+        GLint bits = 0;
+        MBGL_CHECK_ERROR(glGetIntegerv(GL_STENCIL_BITS, &bits));
+        return bits > 0;
+    };
+    // A dirty binding, or RendererBackend's implicit one, means the bound
+    // framebuffer is unknown.
+    const auto framebuffer = bindFramebuffer.getCurrentValue();
+    if (bindFramebuffer.isDirty() || framebuffer == std::numeric_limits<FramebufferID>::max()) {
+        return query();
+    }
+    const auto cached = std::ranges::find_if(stencilBufferCache,
+                                             [framebuffer](const auto& entry) { return entry.first == framebuffer; });
+    if (cached != stencilBufferCache.end()) {
+        return cached->second;
+    }
+    const auto hasStencil = query();
+    stencilBufferCache.emplace_back(framebuffer, hasStencil);
+    return hasStencil;
 }
 
 void Context::setColorMode(const gfx::ColorMode& color) {
@@ -989,6 +1007,8 @@ void Context::performCleanup() {
             if (bindFramebuffer == id) {
                 bindFramebuffer.setDirty();
             }
+            // GL may reuse the name for a framebuffer with other attachments.
+            std::erase_if(stencilBufferCache, [id](const auto& entry) { return entry.first == id; });
         }
         MBGL_CHECK_ERROR(glDeleteFramebuffers(int(abandonedFramebuffers.size()), abandonedFramebuffers.data()));
         stats.numFrameBuffers -= int(abandonedFramebuffers.size());

@@ -24,6 +24,7 @@
 
 #include <array>
 #include <functional>
+#include <utility>
 #include <vector>
 
 namespace mln {
@@ -91,7 +92,10 @@ public:
     void setColorMode(const gfx::ColorMode&);
     void setCullFaceMode(const gfx::CullFaceMode&);
     void setScissorTest(const gfx::ScissorRect&);
-    bool hasStencilBuffer() const;
+    /// Whether the bound framebuffer has stencil bits. The answer is cached for
+    /// each framebuffer the context binds, since querying it is a synchronous
+    /// round trip in WebGL.
+    bool hasStencilBuffer();
 
     void draw(const gfx::DrawMode&, std::size_t indexOffset, std::size_t indexLength);
     /// Instanced draw: renders `instanceCount` copies of the index range in a single
@@ -297,6 +301,7 @@ private:
     std::vector<TextureID> abandonedTextures;
     std::vector<VertexArrayID> abandonedVertexArrays;
     std::vector<FramebufferID> abandonedFramebuffers;
+    std::vector<std::pair<FramebufferID, bool>> stencilBufferCache;
     std::vector<RenderbufferID> abandonedRenderbuffers;
 
     std::unique_ptr<Texture2DPool> texturePool;
