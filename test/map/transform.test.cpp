@@ -10,6 +10,8 @@
 #include <mln/util/quaternion.hpp>
 
 #include <numbers>
+#include <limits>
+#include <stdexcept>
 
 using namespace std::numbers;
 using namespace mln;
@@ -1711,5 +1713,30 @@ TEST(Transform, CancelTransitionsByIdLeavesOthersRunning) {
     EXPECT_NEAR(util::rad2deg(-transform.getBearing()), 80, 1e-5);
     EXPECT_EQ(zoomFinished, 1u);
     EXPECT_EQ(bearingFinished, 1u);
+    EXPECT_FALSE(transform.inTransition());
+}
+
+TEST(Transform, FlyDurationRange) {
+    Transform transform;
+    transform.resize({512, 512});
+    const auto camera = CameraOptions().withZoom(1.0);
+    AnimationOptions animation;
+    for (const double velocity : {std::numeric_limits<double>::denorm_min(), 1e-12}) {
+        animation.velocity = velocity;
+        EXPECT_THROW(transform.flyTo(camera, animation), std::runtime_error);
+        EXPECT_DOUBLE_EQ(0.0, transform.getZoom());
+        EXPECT_FALSE(transform.inTransition());
+    }
+
+    animation.velocity = 1e-9;
+    transform.flyTo(camera, animation);
+    EXPECT_GT(transform.getLatestTransitionDuration(), Duration::zero());
+    EXPECT_TRUE(transform.inTransition());
+    transform.cancelTransitions();
+
+    animation.velocity = std::numeric_limits<double>::denorm_min();
+    animation.duration = Duration::zero();
+    transform.flyTo(camera, animation);
+    EXPECT_DOUBLE_EQ(1.0, transform.getZoom());
     EXPECT_FALSE(transform.inTransition());
 }

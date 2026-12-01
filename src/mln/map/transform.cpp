@@ -327,7 +327,14 @@ void Transform::flyTo(const CameraOptions& inputCamera,
         if (animation.velocity) {
             velocity = *animation.velocity / rho;
         }
-        duration = std::chrono::duration_cast<Duration>(std::chrono::duration<double>(S / velocity));
+        const double seconds = S / velocity;
+        // The upper bound is exclusive: rounding Duration::max() to double can
+        // produce one tick beyond its integer representation.
+        if (!std::isfinite(seconds) || seconds < 0 ||
+            seconds >= std::chrono::duration<double>(Duration::max()).count()) {
+            throw std::runtime_error("flyTo duration must fit the native duration range");
+        }
+        duration = std::chrono::duration_cast<Duration>(std::chrono::duration<double>(seconds));
     }
     const double startScale = state.getScale();
     const EdgeInsets startEdgeInsets = state.getEdgeInsets();
