@@ -50,7 +50,7 @@ void RenderCustomVectorSource::update(Immutable<style::Source::Impl> baseImpl_,
                        {},
                        [&](const OverscaledTileID& tileID, TileObserver* observer_) {
                            return std::make_unique<CustomVectorTile>(
-                               tileID, impl().id, parameters, *tileLoader, observer_);
+                               tileID, impl().id, parameters, *tileLoader, observer_, fastPFOREnabled);
                        });
 }
 

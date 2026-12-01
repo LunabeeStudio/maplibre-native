@@ -15,8 +15,12 @@ public:
                 bool needsRelayout,
                 const TileParameters&) override;
 
+    void setFastPFOREnabled(bool enable) override { fastPFOREnabled = enable; }
+
 private:
     const style::CustomVectorSource::Impl& impl() const;
+
+    bool fastPFOREnabled = false;
 };
 
 } // namespace mln

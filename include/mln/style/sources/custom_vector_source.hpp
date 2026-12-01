@@ -23,6 +23,7 @@ class CustomVectorTileLoader;
 
 enum class TileDataFormat : uint8_t {
     MVT = 0,
+    MLT = 1,
 };
 
 class CustomVectorSource final : public Source {

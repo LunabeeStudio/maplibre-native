@@ -18,7 +18,8 @@ public:
                      std::string sourceID,
                      const TileParameters&,
                      ActorRef<style::CustomVectorTileLoader> loader,
-                     TileObserver* observer = nullptr);
+                     TileObserver* observer = nullptr,
+                     bool fastPFOREnabled = false);
     ~CustomVectorTile() override;
 
     void setTileData(const std::shared_ptr<const std::string>& data, style::TileDataFormat format);
@@ -28,6 +29,7 @@ public:
 
 private:
     bool stale = true;
+    bool fastPFOREnabled;
     TileNecessity necessity;
     ActorRef<style::CustomVectorTileLoader> loader;
     std::shared_ptr<Mailbox> mailbox;

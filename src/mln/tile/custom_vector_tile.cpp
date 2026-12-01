@@ -1,4 +1,5 @@
 #include <mln/tile/custom_vector_tile.hpp>
+#include <mln/tile/vector_mlt_tile_data.hpp>
 #include <mln/tile/vector_mvt_tile_data.hpp>
 #include <mln/renderer/tile_parameters.hpp>
 #include <mln/actor/scheduler.hpp>
@@ -13,8 +14,10 @@ CustomVectorTile::CustomVectorTile(const OverscaledTileID& overscaledTileID,
                                    std::string sourceID_,
                                    const TileParameters& parameters,
                                    ActorRef<style::CustomVectorTileLoader> loader_,
-                                   TileObserver* observer_)
+                                   TileObserver* observer_,
+                                   bool fastPFOREnabled_)
     : GeometryTile(overscaledTileID, std::move(sourceID_), parameters, observer_),
+      fastPFOREnabled(fastPFOREnabled_),
       necessity(TileNecessity::Optional),
       loader(std::move(loader_)),
       mailbox(std::make_shared<Mailbox>(*Scheduler::GetCurrent())),
@@ -30,6 +33,9 @@ void CustomVectorTile::setTileData(const std::shared_ptr<const std::string>& dat
     switch (format) {
         case style::TileDataFormat::MVT:
             GeometryTile::setData(data ? std::make_unique<VectorMVTTileData>(data) : nullptr);
+            break;
+        case style::TileDataFormat::MLT:
+            GeometryTile::setData(data ? std::make_unique<VectorMLTTileData>(data, fastPFOREnabled) : nullptr);
             break;
         default:
             assert(false && "Unhandled TileDataFormat");
