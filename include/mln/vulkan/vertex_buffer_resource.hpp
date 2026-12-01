@@ -3,6 +3,8 @@
 #include <mln/gfx/vertex_buffer.hpp>
 #include <mln/vulkan/buffer_resource.hpp>
 
+#include <mln/util/monotonic_timer.hpp>
+
 #include <memory>
 
 namespace mln {
