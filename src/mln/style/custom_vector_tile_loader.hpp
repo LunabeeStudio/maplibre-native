@@ -36,14 +36,18 @@ public:
                      TileDataFormat format);
     void setTileError(const CanonicalTileID& tileID, std::exception_ptr error);
     void invalidateTile(const CanonicalTileID&);
+    void invalidateRegion(const LatLngBounds&);
 
 private:
+    using TileCallbackMap = std::unordered_map<CanonicalTileID, std::vector<OverscaledIDFunctionTuple>>;
+
+    TileCallbackMap::iterator invalidateTileCallbacks(TileCallbackMap::iterator tileCallbacks);
     void invokeTileFetch(const CanonicalTileID& tileID);
     void invokeTileCancel(const CanonicalTileID& tileID);
 
     TileFunction fetchTileFunction;
     TileFunction cancelTileFunction;
-    std::unordered_map<CanonicalTileID, std::vector<OverscaledIDFunctionTuple>> tileCallbackMap;
+    TileCallbackMap tileCallbackMap;
     std::map<CanonicalTileID, std::pair<std::shared_ptr<const std::string>, TileDataFormat>> dataCache;
     std::mutex dataMutex;
 };

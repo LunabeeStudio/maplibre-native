@@ -48,6 +48,10 @@ void CustomVectorSource::invalidateTile(const CanonicalTileID& tileID) {
     loader->self().invoke(&CustomVectorTileLoader::invalidateTile, tileID);
 }
 
+void CustomVectorSource::invalidateRegion(const LatLngBounds& bounds) {
+    loader->self().invoke(&CustomVectorTileLoader::invalidateRegion, bounds);
+}
+
 Mutable<Source::Impl> CustomVectorSource::createMutable() const noexcept {
     return staticMutableCast<Source::Impl>(makeMutable<Impl>(impl()));
 }

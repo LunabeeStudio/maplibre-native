@@ -1,6 +1,7 @@
 #pragma once
 
 #include <mln/style/source.hpp>
+#include <mln/util/geo.hpp>
 #include <mln/util/range.hpp>
 
 #include <cstdint>
@@ -43,6 +44,7 @@ public:
                      TileDataFormat format = TileDataFormat::MVT);
     void setTileError(const CanonicalTileID&, std::exception_ptr error);
     void invalidateTile(const CanonicalTileID&);
+    void invalidateRegion(const LatLngBounds&);
 
     class Impl;
     const Impl& impl() const;
