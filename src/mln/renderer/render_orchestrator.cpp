@@ -1379,6 +1379,7 @@ void RenderOrchestrator::onGlyphsError(const FontStack& fontStack,
     ss << " for font stack " << fontStackToString(fontStack) << ":( " << util::toString(error) << ")";
     auto errorDetail = ss.str();
     Log::Error(Event::Style, errorDetail);
+    observer->onGlyphsError(fontStack, glyphRange, error);
     observer->onResourceError(error);
 }
 
