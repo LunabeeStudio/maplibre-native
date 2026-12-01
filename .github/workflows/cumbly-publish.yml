@@ -1,0 +1,142 @@
+# Publishes the Cumbly builds of this fork: the Android AAR to Lunabee's Artifactory and the iOS XCFramework as a
+# GitHub release, both from the commit the run is on, through platform/{android,ios}/scripts/publish-cumbly.sh.
+#
+# Run it from the Actions tab, or: gh workflow run cumbly-publish --ref cumbly [-f platforms=android|ios|both]
+# An iOS pre-release of a PR branch: gh workflow run cumbly-publish --ref <branch> -f platforms=ios -f ios_prerelease=true
+#
+# A pull request that changes this file or a publish script builds both, with the scripts' `local` target, and
+# publishes nothing.
+name: cumbly-publish
+
+on:
+  workflow_dispatch:
+    inputs:
+      platforms:
+        description: Platforms to publish
+        type: choice
+        options: [both, android, ios]
+        default: both
+      ios_prerelease:
+        description: iOS only, mark the release as a pre-release (needed for a commit not on cumbly)
+        type: boolean
+        default: false
+  pull_request:
+    paths:
+      - .github/workflows/cumbly-publish.yml
+      - platform/android/scripts/publish-cumbly.sh
+      - platform/ios/scripts/publish-cumbly.sh
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  # Never cancel a publish half-way: Artifactory and the release would hold a version with no tag.
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  PUBLISH: ${{ github.event_name == 'workflow_dispatch' }}
+
+jobs:
+  android:
+    if: github.repository == 'LunabeeStudio/maplibre-native' && inputs.platforms != 'ios'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 340
+    # The Artifactory deployer credentials are secrets of this environment, which only cumbly can deploy from.
+    environment: ${{ github.event_name == 'workflow_dispatch' && 'artifactory' || '' }}
+    permissions:
+      contents: write # the cumbly-android-<version> tag
+    defaults:
+      run:
+        working-directory: platform/android
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          # The script checks HEAD against origin/cumbly and the tags on origin, and pushes its tag.
+          fetch-depth: 0
+          persist-credentials: ${{ github.event_name == 'workflow_dispatch' }}
+
+      - name: Free disk space
+        uses: jlumbroso/free-disk-space@54081f138730dfa15788a46383842cd2f914a1be # v1.3.1
+        with:
+          tool-cache: true
+          android: false
+          dotnet: true
+          haskell: true
+          large-packages: true
+          docker-images: true
+          swap-storage: true
+
+      - uses: actions/setup-java@0f481fcb613427c0f801b606911222b5b6f3083a # v5.5.0
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Install the NDK and SDK CMake 3.x
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" "cmake;3.31.6" > /dev/null
+          echo "cmake.dir=$ANDROID_HOME/cmake/3.31.6" >> local.properties
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: cumbly-publish-gradle-${{ hashFiles('platform/android/gradle/**', 'platform/android/**/*.gradle.kts') }}
+          restore-keys: cumbly-publish-gradle-
+
+      - name: Publish to Artifactory
+        if: env.PUBLISH == 'true'
+        env:
+          ARTIFACTORY_DEPLOYER_USERNAME: ${{ secrets.ARTIFACTORY_DEPLOYER_USERNAME }}
+          ARTIFACTORY_DEPLOYER_API_KEY: ${{ secrets.ARTIFACTORY_DEPLOYER_API_KEY }}
+        run: |
+          scripts/publish-cumbly.sh artifactory
+          echo "Android: \`maplibre = \"$(scripts/publish-cumbly.sh --print-version)\"\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build only (Maven Local, arm64-v8a)
+        if: env.PUBLISH != 'true'
+        run: scripts/publish-cumbly.sh local --abis arm64-v8a
+
+  ios:
+    if: github.repository == 'LunabeeStudio/maplibre-native' && inputs.platforms != 'android'
+    runs-on: macos-26
+    timeout-minutes: 240
+    permissions:
+      contents: write # the cumbly-ios-<version> release and its tag
+    defaults:
+      run:
+        working-directory: platform/ios
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          # The script checks that HEAD is on the remote, and on origin/cumbly for a final release.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Bazel
+        uses: bazel-contrib/setup-bazel@f34d6a05eae3c24acab7fa54587492daeaeffdab # 0.19.2
+        with:
+          bazelisk-cache: true
+          disk-cache: ${{ github.workflow }}
+          repository-cache: true
+          cache-save: ${{ github.event_name != 'pull_request' }}
+
+      - name: Install bazelisk
+        run: command -v bazelisk > /dev/null || brew install bazelisk
+
+      - name: Release on GitHub
+        if: env.PUBLISH == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRERELEASE: ${{ inputs.ios_prerelease && '--prerelease' || '' }}
+        run: |
+          scripts/publish-cumbly.sh release $PRERELEASE
+          echo "iOS: \`./cumbly ios maplibre cumbly-ios-$(scripts/publish-cumbly.sh --print-version)\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Build only
+        if: env.PUBLISH != 'true'
+        run: scripts/publish-cumbly.sh local

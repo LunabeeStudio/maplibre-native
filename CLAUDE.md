@@ -19,6 +19,14 @@ It is built from two layers:
 
 ### How Cumbly consumes this branch
 
+**Publish from GitHub Actions.** `.github/workflows/cumbly-publish.yml` runs both publish scripts below on GitHub's
+free runners (the fork is public), Android and iOS from the same commit: `gh workflow run cumbly-publish --ref cumbly`
+(or the Actions tab), `-f platforms=android|ios` for one of them, `-f ios_prerelease=true` with `--ref <branch>` for
+an iOS pre-release of a PR branch. The run summary prints the two pins. The Artifactory deployer credentials are
+secrets of the `artifactory` environment, which only `cumbly` can deploy from. The fork's default branch is `cumbly`,
+as GitHub only dispatches a workflow found on the default branch. A PR that changes the workflow or a publish script
+builds both with the `local` targets and publishes nothing. The scripts still run on a developer machine as well.
+
 **Android: this repo is the source of truth.** Cumbly carries no Android MapLibre code, patch or AAR. Publish from
 here and pin the printed version in Cumbly's `gradle/libs.versions.toml` (`maplibre = "…"`):
 
@@ -74,8 +82,8 @@ scripts/publish-cumbly.sh --print-version
 - The release is tagged `cumbly-ios-<version>` (never colliding with upstream's `ios-v*` tags) and holds
   `MapLibre.xcframework.zip`, which Swift Package Manager downloads for a `binaryTarget`, and its checksum in
   `MapLibre.xcframework.zip.sha256`. The fork is public, so Xcode downloads it with no credentials.
-- Release from a merged commit of `cumbly`; use `--prerelease` to try a commit still on a PR branch. There is no fork
-  CI: it runs on a developer Mac, like Android's publish.
+- Release from a merged commit of `cumbly`; use `--prerelease` to try a commit still on a PR branch. It runs in the
+  `cumbly-publish` workflow on a `macos-26` runner, or on a developer Mac.
 - Cumbly's `Cumbly_iOS/MapLibreTerrain/Package.swift` pins one release (url and checksum). `./cumbly ios maplibre
   --local <this checkout>` builds this tree and links that copy instead, to try a change in the app before releasing.
 
