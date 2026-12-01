@@ -493,11 +493,11 @@ public:
 #endif
 
 public:
-    RenderLocationIndicatorImpl(std::string sourceLayer)
+    RenderLocationIndicatorImpl(std::string layer)
         : ruler(0, mapbox::cheap_ruler::CheapRuler::Meters),
           feature(std::make_shared<mln::Feature>()),
           featureEnvelope(std::make_shared<mapbox::geometry::multi_polygon<int64_t>>()) {
-        feature->sourceLayer = std::move(sourceLayer);
+        feature->layer = std::move(layer);
     }
 
     void release() {

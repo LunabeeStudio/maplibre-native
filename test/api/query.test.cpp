@@ -20,6 +20,8 @@
 #include <mln/renderer/renderer.hpp>
 #include <mln/gfx/headless_frontend.hpp>
 
+#include <algorithm>
+
 using namespace mln;
 using namespace mln::style;
 using namespace mln::style::expression;
@@ -121,6 +123,24 @@ TEST(Query, QueryRenderedFeaturesFilterLayer) {
 
     auto features4 = test.frontend.getRenderer()->queryRenderedFeatures(zz, {{{"foobar", "layer3"}}, {}});
     EXPECT_EQ(features4.size(), 1u);
+}
+
+TEST(Query, QueryRenderedFeaturesLayer) {
+    QueryTest test;
+
+    auto zz = test.map.pixelForLatLng({0, 0});
+
+    auto features = test.frontend.getRenderer()->queryRenderedFeatures(zz);
+    std::vector<std::string> layers;
+    for (const auto& feature : features) {
+        layers.push_back(feature.layer);
+    }
+    std::ranges::sort(layers);
+    EXPECT_EQ(layers, (std::vector<std::string>{"layer1", "layer2", "layer3", "layer4"}));
+
+    auto sourceFeatures = test.frontend.getRenderer()->querySourceFeatures("source3");
+    ASSERT_FALSE(sourceFeatures.empty());
+    EXPECT_EQ(sourceFeatures.front().layer, "");
 }
 
 TEST(Query, QueryRenderedFeaturesFilter) {
@@ -430,7 +450,8 @@ TEST(Query, LocationIndicatorTopImageOnly) {
     const RenderedQueryOptions options({{{"location"}}, {}});
     const auto features = test.frontend.getRenderer()->queryRenderedFeatures(center, options);
     ASSERT_EQ(features.size(), 1u);
-    EXPECT_EQ(features.front().sourceLayer, "location");
+    EXPECT_EQ(features.front().layer, "location");
+    EXPECT_EQ(features.front().sourceLayer, "");
     ASSERT_TRUE(features.front().geometry.is<mapbox::geometry::point<double>>());
     const auto& point = features.front().geometry.get<mapbox::geometry::point<double>>();
     EXPECT_DOUBLE_EQ(point.x, 139.766707);

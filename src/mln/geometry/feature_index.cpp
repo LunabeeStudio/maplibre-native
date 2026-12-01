@@ -373,7 +373,7 @@ void DynamicFeatureIndex::query(std::unordered_map<std::string, std::vector<Feat
         });
         if (hit) {
             assert(f.feature);
-            result[f.feature->sourceLayer].push_back(*f.feature);
+            result[f.feature->layer].push_back(*f.feature);
         }
     }
 }

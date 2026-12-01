@@ -22,6 +22,10 @@ class Feature : public GeoJSONFeature {
 public:
     std::string source;
     std::string sourceLayer;
+    /// The style layer a rendered-feature query matched. A feature that
+    /// several layers render is returned once per layer. Empty for features
+    /// from a source-feature query.
+    std::string layer;
     PropertyMap state;
 
     using GeometryType = mapbox::geometry::geometry<double>;

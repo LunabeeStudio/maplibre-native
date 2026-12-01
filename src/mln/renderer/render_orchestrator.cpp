@@ -948,6 +948,9 @@ std::vector<Feature> RenderOrchestrator::queryRenderedFeatures(
     for (const auto& pair : filteredLayers) {
         auto it = resultsByLayer.find(pair.second->baseImpl->id);
         if (it != resultsByLayer.end()) {
+            for (auto& feature : it->second) {
+                feature.layer = it->first;
+            }
             std::move(it->second.begin(), it->second.end(), std::back_inserter(result));
         }
     }
