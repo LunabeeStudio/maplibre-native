@@ -12,6 +12,8 @@
 #include <mln/style/layers/line_layer_impl.hpp>
 #include <mln/style/layers/raster_layer.hpp>
 #include <mln/style/layers/raster_layer_impl.hpp>
+#include <mln/style/conversion/json.hpp>
+#include <mln/style/conversion/source.hpp>
 #include <mln/style/source_impl.hpp>
 #include <mln/style/sources/tile_source_impl.hpp>
 #include <mln/style/sources/custom_geometry_source.hpp>
@@ -1297,6 +1299,36 @@ TEST(Source, GeoJSONSourceSlicesInlineWhileABackgroundSliceRuns) {
     // The background slices reply to tiles that no longer exist.
     test.loop.runOnce();
     EXPECT_TRUE(renderSource.isLoaded());
+}
+
+TEST(Source, GeoJSONSourceKeepsTheStyleAttribution) {
+    SourceTest test;
+
+    style::conversion::Error error;
+    auto converted = style::conversion::convertJSON<std::unique_ptr<Source>>(
+        R"({"type": "geojson", "attribution": "Fixture data", "data": {"type": "FeatureCollection", "features": []}})",
+        error,
+        "source");
+    ASSERT_TRUE(converted) << error.message;
+    auto& source = static_cast<GeoJSONSource&>(**converted);
+    EXPECT_EQ("Fixture data", source.getAttribution());
+
+    source.setObserver(&test.styleObserver);
+    source.setGeoJSON(mapbox::geojson::parse(R"({"type": "Point", "coordinates": [1.1, 1.1]})"));
+    EXPECT_EQ("Fixture data", source.getAttribution());
+
+    test.fileSource->sourceResponse = [&](const Resource&) {
+        Response response;
+        response.data = std::make_unique<std::string>(R"({"type": "Point", "coordinates": [2.2, 2.2]})");
+        return response;
+    };
+    test.styleObserver.sourceLoaded = [&](Source& loaded) {
+        EXPECT_EQ("Fixture data", loaded.getAttribution());
+        test.end();
+    };
+    source.setURL("url");
+    source.loadDescription(*test.fileSource);
+    test.run();
 }
 
 TEST(Source, SetMaxParentOverscaleFactor) {

@@ -111,6 +111,16 @@ std::optional<GeoJSONOptions> Converter<GeoJSONOptions>::operator()(const Conver
         }
     }
 
+    const auto attributionValue = objectMember(value, "attribution");
+    if (attributionValue) {
+        std::optional<std::string> attribution = toString(*attributionValue);
+        if (!attribution) {
+            error.message = "source attribution must be a string";
+            return std::nullopt;
+        }
+        options.attribution = std::move(*attribution);
+    }
+
     const auto clusterProperties = objectMember(value, "clusterProperties");
     if (clusterProperties) {
         if (!isObject(*clusterProperties)) {
