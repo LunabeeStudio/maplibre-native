@@ -272,6 +272,10 @@ public:
                               const std::set<std::string>& availableImages,
                               const CanonicalTileID& canonical) const;
     EvaluationResult evaluate(std::optional<mln::Value> accumulated, const Feature& feature) const;
+    /// Evaluates against a GeoJSON feature and every other input of params.
+    /// When params names a canonical tile, the feature's geometry is placed in
+    /// that tile, as the within and distance expressions need.
+    EvaluationResult evaluate(const Feature& feature, EvaluationContext params) const;
 
     /**
      * Statically analyze the expression, attempting to enumerate possible

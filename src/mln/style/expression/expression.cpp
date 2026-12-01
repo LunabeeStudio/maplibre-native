@@ -148,6 +148,12 @@ EvaluationResult Expression::evaluate(std::optional<mln::Value> accumulated, con
     return this->evaluate(EvaluationContext(std::move(accumulated), &f));
 }
 
+EvaluationResult Expression::evaluate(const Feature& feature, EvaluationContext params) const {
+    const auto f = params.canonical ? GeoJSONFeature(feature, *params.canonical) : GeoJSONFeature(feature);
+    params.feature = &f;
+    return this->evaluate(params);
+}
+
 } // namespace expression
 } // namespace style
 } // namespace mln
