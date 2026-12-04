@@ -16,8 +16,9 @@ dependency = a "blocked by" relation. whackagent (rlatapy-luna/whackagent) runs 
 
 Shared board: several repositories on one Plane project, one repository per ticket. A ticket's repository is its
 label under the lb-repo group; PLANE_REPO_LABEL names this repository's. Its claims, branches, spec and PRs live
-there only, so claims stay one ref, one holder. Another repository's ticket is never claimed or moved from here; an
-unlabeled one becomes this repository's on its first claim, spec push or PR.
+there only, so claims stay one ref, one holder. Another repository's ticket is never claimed or moved from here: a
+PR here naming it is a companion change, only linked on its card. An unlabeled ticket becomes this repository's on
+its first claim, spec push or PR.
 
 Exit codes: 0 ok · 1 error · 2 usage · 3 claim taken · 4 wrong state for the operation.
 """
@@ -28,6 +29,7 @@ import concurrent.futures
 import datetime as dt
 import functools
 import html
+import html.parser
 import itertools
 import json
 import os
@@ -514,6 +516,217 @@ def text_of(markup):
     return html.unescape(re.sub(r"<[^>]+>", "", text))
 
 
+# Plane HTML → Markdown, for `get` → description: the card's whole text as an agent reads it, every block, link and
+# image kept (`summary` is its first line only, so a spec built from it misses the rest). Reads back what plane_html
+# writes, plus what Plane's editor writes itself: class and data-id attributes, image-component (an uploaded image:
+# its src is an asset id, shown on the card only), mention-component. An unknown tag keeps its text.
+PLANE_VOID = {"br", "hr", "img", "input", "image-component", "mention-component", "wbr", "col"}
+PLANE_BLOCKS = {"p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "blockquote", "pre", "hr", "table",
+                "image-component"}
+MD_WRAPS = {"strong": "**", "b": "**", "em": "*", "i": "*", "s": "~~", "del": "~~", "strike": "~~"}
+
+
+class PlaneTree(html.parser.HTMLParser):
+    """Plane HTML → nested {tag, attrs, children} nodes, text as str. Tolerant: an end tag with no open match is
+    dropped, a tag left open ends with its parent."""
+
+    def __init__(self, markup):
+        super().__init__(convert_charrefs=True)
+        self.root = {"tag": "", "attrs": {}, "children": []}
+        self.open = [self.root]
+        self.feed(markup or "")
+        self.close()
+
+    def handle_starttag(self, tag, attrs):
+        node = {"tag": tag, "attrs": {k: v or "" for k, v in attrs}, "children": []}
+        self.open[-1]["children"].append(node)
+        if tag not in PLANE_VOID:
+            self.open.append(node)
+
+    def handle_startendtag(self, tag, attrs):
+        self.open[-1]["children"].append({"tag": tag, "attrs": {k: v or "" for k, v in attrs}, "children": []})
+
+    def handle_endtag(self, tag):
+        for depth in range(len(self.open) - 1, 0, -1):
+            if self.open[depth]["tag"] == tag:
+                del self.open[depth:]
+                return
+
+    def handle_data(self, data):
+        self.open[-1]["children"].append(data)
+
+
+def markdown_of(markup, card_url="", people=None):
+    """Plane description HTML → Markdown. An uploaded image links to the card (`card_url`), the only place that
+    shows it. `people` (a {user id: name} getter, called on the first mention only) names mentioned users."""
+    return "\n".join(md_from_blocks(PlaneTree(markup).root["children"], {"card": card_url, "people": people})).strip()
+
+
+def md_from_blocks(nodes, context, gap=True):
+    """Sibling nodes → Markdown lines: each block its lines, a run of inline nodes one paragraph. `gap` = a blank
+    line between blocks (none inside a list item, so lists stay tight)."""
+    blocks, run = [], []
+
+    def paragraph():
+        lines = md_lines(md_from_inline(run, context))
+        if lines:
+            blocks.append(lines)
+        run.clear()
+
+    for node in nodes:
+        if isinstance(node, dict) and node["tag"] in PLANE_BLOCKS:
+            paragraph()
+            lines = md_from_block(node, context)
+            if lines:
+                blocks.append(lines)
+        else:
+            run.append(node)
+    paragraph()
+    out = []
+    for lines in blocks:
+        out += ([""] if out and gap else []) + lines
+    return out
+
+
+def md_lines(text):
+    text = text.strip()
+    return [line.strip() for line in text.split("\n")] if text else []
+
+
+def md_from_block(node, context):
+    tag, attrs, children = node["tag"], node["attrs"], node["children"]
+    if tag == "p":
+        return md_lines(md_from_inline(children, context))
+    if re.fullmatch(r"h[1-6]", tag):
+        text = " ".join(md_lines(md_from_inline(children, context)))
+        return [f"{'#' * int(tag[1])} {text}"] if text else []
+    if tag in ("ul", "ol"):
+        return md_from_list(node, context)
+    if tag == "blockquote":
+        return [f"> {line}".rstrip() for line in md_from_blocks(children, context)]
+    if tag == "pre":
+        code = md_text(node).rstrip("\n")
+        classes = " ".join([attrs.get("class", "")] + [c["attrs"].get("class", "") for c in children if isinstance(c, dict)])
+        language = next((c[len("language-"):] for c in classes.split() if c.startswith("language-")), "")
+        fence = "`" * max(3, 1 + max((len(ticks) for ticks in re.findall(r"`+", code)), default=0))
+        return [fence + language, *code.split("\n"), fence]
+    if tag == "hr":
+        return ["---"]
+    if tag == "table":
+        return md_from_table(node, context)
+    if tag == "image-component":
+        return [md_image(attrs, context)]
+    return md_from_blocks(children, context)  # div, a stray li, any other block: its content
+
+
+def md_from_list(node, context):
+    """<ul>, <ol> or a Plane task list → Markdown list, nested lists indented under their item's text."""
+    attrs = node["attrs"]
+    ordered, tasks = node["tag"] == "ol", attrs.get("data-type") == "taskList"
+    number = int(attrs["start"]) if attrs.get("start", "").isdigit() else 1
+    out = []
+    for item in node["children"]:
+        if not isinstance(item, dict) or item["tag"] != "li":
+            continue
+        if tasks or item["attrs"].get("data-type") == "taskItem":
+            marker, indent = f"- [{'x' if item['attrs'].get('data-checked') == 'true' else ' '}] ", "  "
+        elif ordered:
+            marker = f"{number}. "
+            indent, number = " " * len(marker), number + 1
+        else:
+            marker, indent = "- ", "  "
+        # A task item's <label> holds only its checkbox.
+        content = [c for c in item["children"] if not (isinstance(c, dict) and c["tag"] in ("label", "input"))]
+        body = md_from_blocks(content, context, gap=False) or [""]
+        out += [marker + body[0]] + [indent + line if line else "" for line in body[1:]]
+    return out
+
+
+def md_from_table(node, context):
+    rows = []
+
+    def walk(parent):
+        for child in parent["children"]:
+            if isinstance(child, dict) and child["tag"] == "tr":
+                rows.append([" ".join(md_from_blocks(cell["children"], context, gap=False)).replace("|", "\\|")
+                             for cell in child["children"] if isinstance(cell, dict) and cell["tag"] in ("th", "td")])
+            elif isinstance(child, dict):
+                walk(child)
+
+    walk(node)
+    width = max((len(row) for row in rows), default=0)
+    if not width:
+        return []
+    rows = [row + [""] * (width - len(row)) for row in rows]
+    return ["| " + " | ".join(row) + " |" for row in rows[:1] + [["---"] * width] + rows[1:]]
+
+
+def md_from_inline(nodes, context):
+    out = []
+    for node in nodes:
+        if isinstance(node, str):
+            out.append(re.sub(r"\s+", " ", node))
+            continue
+        tag, attrs = node["tag"], node["attrs"]
+        if tag == "br":
+            out.append("\n")
+        elif tag == "code":
+            out.append(md_code(md_text(node)))
+        elif tag in ("img", "image-component"):
+            out.append(md_image(attrs, context))
+        elif tag == "mention-component":
+            out.append(md_mention(attrs, context))
+        elif tag in PLANE_BLOCKS:  # a block inside a paragraph or a link: its lines, side by side
+            out.append(" ".join(md_from_blocks([node], context, gap=False)))
+        else:
+            inner = md_from_inline(node["children"], context)
+            if tag == "a":
+                out.append(md_link(attrs.get("href", ""), inner))
+            elif tag in MD_WRAPS and inner.strip():
+                mark, core = MD_WRAPS[tag], inner.strip()
+                out.append(inner[:len(inner) - len(inner.lstrip())] + mark + core + mark + inner[len(inner.rstrip()):])
+            else:
+                out.append(inner)
+    return "".join(out)
+
+
+def md_text(node):
+    """A node's raw text (code keeps its spaces and line breaks)."""
+    return "".join(c if isinstance(c, str) else "\n" if c["tag"] == "br" else md_text(c) for c in node["children"])
+
+
+def md_code(text):
+    ticks = "`" * (1 + max((len(run) for run in re.findall(r"`+", text)), default=0))
+    pad = " " if text.startswith("`") or text.endswith("`") else ""
+    return f"{ticks}{pad}{text}{pad}{ticks}"
+
+
+def md_link(href, inner):
+    text = inner.strip()
+    if not href or not re.match(r"(?:https?|mailto):|[/#]", href, re.I):
+        return inner  # no target, or javascript: and other schemes: the text alone
+    target = f"<{href}>" if re.search(r"\s", href) else href
+    return href if text in ("", href) else f"[{text}]({target})"
+
+
+def md_image(attrs, context):
+    src, alt = attrs.get("src", ""), attrs.get("alt") or "image"
+    if re.match(r"https?://", src, re.I):
+        return f"![{alt}]({src})"
+    # Plane's own upload: src is an asset id, served to a signed-in browser only.
+    return f"![{alt}: Plane asset {src or '?'}, shown on the card]({context['card']})"
+
+
+def md_mention(attrs, context):
+    who = attrs.get("entity_identifier", "")
+    name = attrs.get("label") or ""
+    if not name and who and context["people"] is not None:
+        if callable(context["people"]):
+            context["people"] = context["people"]()
+        name = context["people"].get(who, "")
+    return "@" + (name or who or "someone")
+
+
 def ensure_plane_states(url, base, names, prune, adopt=None, fresh=False):
     """Make the project carry the seven states (six contract states + canceled) in their Plane groups, in board
     order, Todo the default. Adopts a state by name (`names` overrides, else default name, then Plane's seed
@@ -817,6 +1030,10 @@ class Board:
         if not item or item.get("project") != self.config["project_id"]:
             raise Failure(f"{number} does not exist")
         return self.remember(item)
+
+    def description(self, number):
+        """The card's whole description as Markdown: `get` → description."""
+        return markdown_of(self.item(number).get("description_html"), self.ticket_url(number), self.member_names)
 
     def get(self, number):
         ticket = self.to_ticket(self.item(number))
@@ -1282,9 +1499,9 @@ class Board:
         links = self.links(number) if links is None else links
         return sorted({int(m.group(1)) for m in (pattern.search(l.get("url") or "") for l in links) if m})
 
-    def link_pr(self, number, pr, title=None, url=None):
-        """Work-item link to PR <pr>, titled `#<pr> <title>`. Idempotent: Plane refuses the same URL twice on a card
-        (HTTP 400), so the links are read first, and a 400 from a racing writer counts as linked once re-read.
+    def link_pr(self, number, pr, title=None, url=None, prefix=""):
+        """Work-item link to PR <pr>, titled `<prefix>#<pr> <title>`. Idempotent: Plane refuses the same URL twice on a
+        card (HTTP 400), so the links are read first, and a 400 from a racing writer counts as linked once re-read.
         Returns True when the link was added."""
         if not url or not title:
             pull = rest("GET", f"repos/{self.config['repo']}/pulls/{pr}")
@@ -1293,7 +1510,7 @@ class Board:
             return False
         path = f"{self.base()}/work-items/{self.item(number)['id']}/links/"
         try:
-            self.api("POST", path, {"url": url, "title": f"#{pr} {title}"})
+            self.api("POST", path, {"url": url, "title": f"{prefix}#{pr} {title}"})
         except Failure:
             if pr not in self.linked_prs(number):
                 raise
@@ -1589,6 +1806,7 @@ def op_get(args):
     ticket["linked_prs"] = board.linked_prs(args.number)
     ticket["blocked_by"] = board.blocked_by(args.number)
     ticket["stray_sprint"] = None  # whackagent's `get` contract field: without cycles, a card is never in a sprint by hand
+    ticket["description"] = board.description(args.number)
     emit(ticket)
 
 
@@ -2008,7 +2226,7 @@ def hook_pull_request(board, payload):
     unassigned card → the round's claimer assigned · merged → done, every assignee removed, run report posted, sprint
     root closed when the sprint has no branch and its last ticket landed · sprint branch merged → sprint root closed ·
     closed unmerged → grilled when the head holds the spec, else todo, unless a coding claim or another open PR keeps
-    the ticket going. Every
+    the ticket going · another repository's ticket (shared board) → PR linked on its card, nothing else. Every
     event adds the PR as a link on the card. A column outside the six states is a human's: untouched, unless a coding
     claim proves a round is running. A replay moves nothing twice."""
     config = board.config
@@ -2034,10 +2252,11 @@ def hook_pull_request(board, payload):
         return {"ticket": number, "action": "none", "reason": str(failure)}
     elsewhere = board.other_repo(ticket)
     if elsewhere:
-        report_on_pr(config, pr["number"], "other-repo",
-                     f"#{pr['number']} names {number}, a ticket of {elsewhere}: a ticket's branches and PRs live in its "
-                     "repository, so this PR moves no card")
-        return {"ticket": number, "action": "none", "reason": f"{number} belongs to {elsewhere}, not {config['repo_label']}"}
+        # a companion change (a fork the ticket's repository depends on): the card shows it, but its moves, claims and
+        # done stay with the ticket's own PR. Prefixed, since PR numbers of two repositories meet on the card.
+        linked = board.link_pr(number, pr["number"], pr["title"], pr["html_url"], prefix=config["repo"].split("/")[-1])
+        return {"ticket": number, "action": "none", "reason": f"{number} belongs to {elsewhere}, not {config['repo_label']}"
+                + (", PR linked on the card" if linked else "")}
     adopted = board.adopt(ticket)
     linked = board.link_pr(number, pr["number"], pr["title"], pr["html_url"])
     found = f"#{pr['number']} → {number} by {why}" + (", PR linked on the card" if linked else "") \
@@ -2287,7 +2506,7 @@ def parser():
     s.add_argument("--all-repos", action="store_true", help="shared board: every repository's cards, not only this one's")
     s.set_defaults(func=op_list)
 
-    s = sub.add_parser("get", help="one ticket, with its branches, spec, linked PRs and blockers")
+    s = sub.add_parser("get", help="one ticket, with its whole description, branches, spec, linked PRs and blockers")
     s.add_argument("number", type=ticket_id)
     s.set_defaults(func=op_get)
 
