@@ -89,6 +89,7 @@ void TilePyramid::update(const std::vector<Immutable<style::LayerProperties>>& l
         tiles.clear();
         renderedTiles.clear();
         cache.deferPendingReleases();
+        lastCoveringZoom.reset();
 
         return;
     }
@@ -103,6 +104,23 @@ void TilePyramid::update(const std::vector<Immutable<style::LayerProperties>>& l
     const auto type = sourceImpl.type;
     // Determine the overzooming/underzooming amounts and required tiles.
     int32_t overscaledZoom = util::coveringZoomLevel(zoom, type, tileSize);
+
+    // Keep the previous covering zoom while the zoom stays within the margin of it, so that a vector
+    // source does not switch level, and change its labels, on a small zoom change across a whole number.
+    // A level `L` is kept while `floor(zoom - margin) <= L <= floor(zoom + margin)`, that is while
+    // the zoom is in `[L - margin, L + 1 + margin)`.
+    const double hysteresis = parameters.tileZoomHysteresis;
+    if (hysteresis > 0.0 && (type == SourceType::Vector || type == SourceType::GeoJSON)) {
+        if (lastCoveringZoom &&
+            *lastCoveringZoom >= util::coveringZoomLevel(zoom - hysteresis, type, tileSize) &&
+            *lastCoveringZoom <= util::coveringZoomLevel(zoom + hysteresis, type, tileSize)) {
+            overscaledZoom = *lastCoveringZoom;
+        }
+        lastCoveringZoom = overscaledZoom;
+    } else {
+        lastCoveringZoom.reset();
+    }
+
     int32_t tileZoom = overscaledZoom;
     int32_t panZoom = zoomRange.max;
 
@@ -557,6 +575,7 @@ void TilePyramid::clearAll() {
     tiles.clear();
     renderedTiles.clear();
     cache.clear();
+    lastCoveringZoom.reset();
 }
 
 void TilePyramid::addRenderTile(const UnwrappedTileID& tileID, Tile& tile) {

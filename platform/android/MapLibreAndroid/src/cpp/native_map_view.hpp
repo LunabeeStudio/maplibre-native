@@ -386,6 +386,10 @@ public:
 
     jni::jdouble getTileLodZoomShift(JNIEnv&);
 
+    void setTileZoomHysteresis(JNIEnv&, jni::jdouble);
+
+    jni::jdouble getTileZoomHysteresis(JNIEnv&);
+
     mln::Map& getMap();
 
     void triggerRepaint(JNIEnv&);

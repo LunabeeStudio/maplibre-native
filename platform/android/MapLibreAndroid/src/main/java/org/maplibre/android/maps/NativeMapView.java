@@ -1076,6 +1076,22 @@ final class NativeMapView implements NativeMap {
     }
     return nativeGetTileLodZoomShift();
   }
+
+  @Override
+  public void setTileZoomHysteresis(double margin) {
+    if (checkState("setTileZoomHysteresis")) {
+      return;
+    }
+    nativeSetTileZoomHysteresis(margin);
+  }
+
+  @Override
+  public double getTileZoomHysteresis() {
+    if (checkState("getTileZoomHysteresis")) {
+      return 0;
+    }
+    return nativeGetTileZoomHysteresis();
+  }
   // Runtime style Api
 
   @Override
@@ -2107,6 +2123,12 @@ final class NativeMapView implements NativeMap {
 
   @Keep
   private native double nativeGetTileLodZoomShift();
+
+  @Keep
+  private native void nativeSetTileZoomHysteresis(double margin);
+
+  @Keep
+  private native double nativeGetTileZoomHysteresis();
 
   @Override
   public long getNativePtr() {

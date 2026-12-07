@@ -240,6 +240,7 @@ std::unique_ptr<RenderTree> RenderOrchestrator::createRenderTree(
                                   .tileLodScale = updateParameters->tileLodScale,
                                   .tileLodPitchThreshold = updateParameters->tileLodPitchThreshold,
                                   .tileLodZoomShift = updateParameters->tileLodZoomShift,
+                                  .tileZoomHysteresis = updateParameters->tileZoomHysteresis,
                                   .tileLodMode = updateParameters->tileLodMode,
                                   .dynamicTextureAtlas = dynamicTextureAtlas,
                                   .globalState = globalState,

@@ -2498,6 +2498,7 @@ TEST(Map, TileSelectionOptionsPublishUpdates) {
     check(&Map::setTileLodScale, &UpdateParameters::tileLodScale, 2.0);
     check(&Map::setTileLodPitchThreshold, &UpdateParameters::tileLodPitchThreshold, 0.5);
     check(&Map::setTileLodZoomShift, &UpdateParameters::tileLodZoomShift, 1.0);
+    check(&Map::setTileZoomHysteresis, &UpdateParameters::tileZoomHysteresis, 0.25);
     check(&Map::setTileLodMode, &UpdateParameters::tileLodMode, TileLodMode::Distance);
 }
 

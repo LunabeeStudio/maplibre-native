@@ -13,6 +13,7 @@
 #include <mln/util/range.hpp>
 
 #include <memory>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 #include <map>
@@ -88,6 +89,9 @@ private:
     TileObserver* observer = nullptr;
 
     float prevLng = 0;
+
+    /// The covering zoom the last update used, kept while the zoom stays within the hysteresis margin of it
+    std::optional<int32_t> lastCoveringZoom;
 
     bool fadingTiles = false;
     bool cacheEnabled = true;

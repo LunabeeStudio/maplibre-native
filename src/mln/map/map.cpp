@@ -685,6 +685,16 @@ double Map::getTileLodZoomShift() const {
     return impl->tileLodZoomShift;
 }
 
+void Map::setTileZoomHysteresis(double margin) {
+    if (impl->tileZoomHysteresis == margin) return;
+    impl->tileZoomHysteresis = margin;
+    impl->onUpdate();
+}
+
+double Map::getTileZoomHysteresis() const {
+    return impl->tileZoomHysteresis;
+}
+
 void Map::setTileLodMode(TileLodMode mode) {
     if (impl->tileLodMode == mode) return;
     impl->tileLodMode = mode;

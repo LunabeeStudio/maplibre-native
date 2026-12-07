@@ -700,6 +700,31 @@ public final class MapLibreMap {
     return nativeMapView.getTileLodZoomShift();
   }
 
+  /**
+   * Tile level hysteresis for vector and GeoJSON sources
+   *
+   * @param margin margin, in zoom levels, that keeps a source on the tile level it loaded last.
+   * The source keeps its level L while the zoom stays within [L - margin, L + 1 + margin) and
+   * picks a new level once the zoom leaves that range. A small zoom change across a whole number,
+   * such as the one a tilted camera makes when it settles on the ground, then leaves the tiles
+   * and the labels they carry as they are.
+   * Raster and raster-dem sources ignore it.
+   * A value of zero (default) follows the zoom exactly
+   */
+  public void setTileZoomHysteresis(double margin) {
+    nativeMapView.setTileZoomHysteresis(margin);
+  }
+
+  /**
+   * Tile level hysteresis for vector and GeoJSON sources
+   *
+   * @return margin, in zoom levels, that keeps a source on the tile level it loaded last
+   * @see MapLibreMap#setTileZoomHysteresis(double)
+   */
+  public double getTileZoomHysteresis() {
+    return nativeMapView.getTileZoomHysteresis();
+  }
+
   //
   // MinZoom
   //
