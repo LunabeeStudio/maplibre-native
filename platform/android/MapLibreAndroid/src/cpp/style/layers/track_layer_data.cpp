@@ -12,6 +12,7 @@ namespace cumbly_track {
 namespace {
 
 constexpr double kMinCurtainSpanMeters = 1.0;
+constexpr uint32_t kOpaque = 0xFF000000u;
 
 void put(std::vector<float>& out, double x, double y, double z) {
     out.push_back(static_cast<float>(x));
@@ -19,10 +20,12 @@ void put(std::vector<float>& out, double x, double y, double z) {
     out.push_back(static_cast<float>(z));
 }
 
-void putCurtainVertex(std::vector<float>& out, double x, double y, double z, float packedColor, float foot) {
+void putCurtainVertex(
+    std::vector<float>& out, double x, double y, double z, float packedColor, float foot, float time) {
     put(out, x, y, z);
     out.push_back(packedColor);
     out.push_back(foot);
+    out.push_back(time);
 }
 
 float packColor(uint32_t argb) {
@@ -45,8 +48,12 @@ std::array<float, 4> unpackColor(uint32_t argb) {
             static_cast<float>((argb >> 24) & 0xFF) / 255.0f};
 }
 
-void setTrack(
-    TrackData& data, const double* lonLatAltitudes, const double* groundsMeters, const uint32_t* argb, size_t count) {
+void setTrack(TrackData& data,
+              const double* lonLatAltitudes,
+              const double* groundsMeters,
+              const double* times,
+              const uint32_t* argb,
+              size_t count) {
     std::vector<double> xs(count);
     std::vector<double> ys(count);
     for (size_t i = 0; i < count; ++i) {
@@ -75,13 +82,17 @@ void setTrack(
     std::vector<float> curtainVertices;
     if (groundsMeters != nullptr && count > 1) {
         curtainVertices.reserve((count - 1) * 6 * kCurtainFloatsPerVertex);
+        const auto timeAt = [&](size_t k) {
+            return times != nullptr ? static_cast<float>(times[k]) : 0.0f;
+        };
         const auto top = [&](size_t k) {
             putCurtainVertex(curtainVertices,
                              xs[k] - originX,
                              ys[k] - originY,
                              lonLatAltitudes[k * 3 + 2],
-                             packColor(argb[k]),
-                             0.0f);
+                             packColor(argb[k] | kOpaque),
+                             0.0f,
+                             timeAt(k));
         };
         const auto foot = [&](size_t k) {
             const double span = std::max(lonLatAltitudes[k * 3 + 2] - groundsMeters[k], kMinCurtainSpanMeters);
@@ -89,8 +100,9 @@ void setTrack(
                              xs[k] - originX,
                              ys[k] - originY,
                              groundsMeters[k],
-                             packColor(argb[k]),
-                             static_cast<float>(span));
+                             packColor(argb[k] | kOpaque),
+                             static_cast<float>(span),
+                             timeAt(k));
         };
         for (size_t i = 0; i + 1 < count; ++i) {
             const size_t j = i + 1;
