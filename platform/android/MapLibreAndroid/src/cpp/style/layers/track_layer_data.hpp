@@ -22,9 +22,18 @@ struct Cursor {
     std::array<float, 4> outline = {19.0f / 255.0f, 53.0f / 255.0f, 94.0f / 255.0f, 1.0f};
 };
 
+struct CurtainStyle {
+    float alphaAtLine = 0.1f;
+    float alphaAtGround = 0.5f;
+    float sinkMeters = 30.0f;
+};
+
 struct TrackData {
     std::mutex mutex;
     std::vector<float> vertices;
+    // Triangle list, kCurtainFloatsPerVertex per vertex; empty until the track comes with ground heights.
+    std::vector<float> curtainVertices;
+    CurtainStyle curtain;
     double originX = 0.0;
     double originY = 0.0;
     float halfWidth = 1.5f;
@@ -35,12 +44,24 @@ struct TrackData {
 };
 
 constexpr int kFloatsPerVertex = 11;
+// Curtain vertex: x, y, z, packed colour, foot. A line-end vertex has foot 0 and z at the altitude; a foot vertex has z
+// at the ground height and foot the height of the line above it (at least 1 m), which the shader sinks and grades with.
+constexpr int kCurtainFloatsPerVertex = 5;
 
 std::array<float, 4> unpackColor(uint32_t argb);
 
 // Replaces the track with `count` points: `lonLatAltitudes` holds longitude, latitude and altitude for each one, and
-// `argb` its colour.
-void setTrack(TrackData& data, const double* lonLatAltitudes, const uint32_t* argb, size_t count);
+// `argb` its colour. `groundsMeters`, when not null, holds the ground height under each point (NaN where unknown) and
+// adds the curtain: a band from each point down to its ground, left out where either end of a stretch has none.
+void setTrack(TrackData& data,
+              const double* lonLatAltitudes,
+              const double* groundsMeters,
+              const uint32_t* argb,
+              size_t count);
+
+inline void setTrack(TrackData& data, const double* lonLatAltitudes, const uint32_t* argb, size_t count) {
+    setTrack(data, lonLatAltitudes, nullptr, argb, count);
+}
 
 void setCursor(TrackData& data, double longitude, double latitude, double altitude);
 

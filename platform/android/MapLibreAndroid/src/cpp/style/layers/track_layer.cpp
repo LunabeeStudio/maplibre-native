@@ -37,15 +37,34 @@ JNIEXPORT void JNICALL Java_org_maplibre_android_style_layers_TrackLayer_nativeR
 }
 
 JNIEXPORT void JNICALL Java_org_maplibre_android_style_layers_TrackLayer_nativeSetTrack(
-    JNIEnv* env, jclass, jlong state, jdoubleArray coordinates, jintArray colors) {
+    JNIEnv* env, jclass, jlong state, jdoubleArray coordinates, jdoubleArray grounds, jintArray colors) {
     const jsize pointCount = env->GetArrayLength(colors);
     if (env->GetArrayLength(coordinates) < pointCount * 3) return;
+    std::vector<double> groundsMeters;
+    if (grounds != nullptr) {
+        if (env->GetArrayLength(grounds) < pointCount) return;
+        groundsMeters.resize(static_cast<size_t>(pointCount));
+        env->GetDoubleArrayRegion(grounds, 0, pointCount, groundsMeters.data());
+    }
     std::vector<double> lonLatAlt(static_cast<size_t>(pointCount) * 3);
     std::vector<uint32_t> argb(static_cast<size_t>(pointCount));
     static_assert(sizeof(jint) == sizeof(uint32_t));
     env->GetDoubleArrayRegion(coordinates, 0, pointCount * 3, lonLatAlt.data());
     env->GetIntArrayRegion(colors, 0, pointCount, reinterpret_cast<jint*>(argb.data()));
-    cumbly_track::setTrack(*handle(state), lonLatAlt.data(), argb.data(), static_cast<size_t>(pointCount));
+    cumbly_track::setTrack(*handle(state),
+                           lonLatAlt.data(),
+                           grounds != nullptr ? groundsMeters.data() : nullptr,
+                           argb.data(),
+                           static_cast<size_t>(pointCount));
+}
+
+JNIEXPORT void JNICALL Java_org_maplibre_android_style_layers_TrackLayer_nativeSetCurtainStyle(
+    JNIEnv*, jclass, jlong state, jfloat alphaAtLine, jfloat alphaAtGround, jfloat sinkMeters) {
+    auto& data = handle(state);
+    std::lock_guard<std::mutex> lock(data->mutex);
+    data->curtain.alphaAtLine = alphaAtLine;
+    data->curtain.alphaAtGround = alphaAtGround;
+    data->curtain.sinkMeters = sinkMeters;
 }
 
 JNIEXPORT void JNICALL Java_org_maplibre_android_style_layers_TrackLayer_nativeSetStyle(

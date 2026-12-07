@@ -17,9 +17,37 @@ public class TrackLayer extends CustomLayer {
     this.state = state;
   }
 
+  /**
+   * Replaces the track with the line alone, no curtain. {@code lonLatAltitudes} holds longitude, latitude and altitude
+   * (meters) for each point, {@code colors} its ARGB colour.
+   */
   public void setTrack(@NonNull double[] lonLatAltitudes, @NonNull int[] colors) {
     if (state != 0) {
-      nativeSetTrack(state, lonLatAltitudes, colors);
+      nativeSetTrack(state, lonLatAltitudes, null, colors);
+    }
+  }
+
+  /**
+   * Replaces the track, with the curtain: a translucent band from each point down to the ground under it.
+   * {@code groundsMeters} holds one ground height (meters) per point, {@code NaN} where unknown: no band is drawn
+   * between a point and its neighbour when either has none. The band takes the colour of the points, alpha included, so
+   * fading the line fades the curtain. It is drawn with the line, so {@link #setLineVisible} hides both. Sent with every
+   * track, so a stale ground never meets a track of another length.
+   */
+  public void setTrack(@NonNull double[] lonLatAltitudes, @NonNull double[] groundsMeters, @NonNull int[] colors) {
+    if (state != 0) {
+      nativeSetTrack(state, lonLatAltitudes, groundsMeters, colors);
+    }
+  }
+
+  /**
+   * Curtain alpha at the line and at the ground, both multiplied by the colour's alpha and linear in height between.
+   * {@code sinkMeters} is how far under the ground height the band continues, so it meets a coarser relief with no gap;
+   * the alpha at the ground height itself stays {@code alphaAtGround}. Meters are scaled with the altitudes.
+   */
+  public void setCurtainStyle(float alphaAtLine, float alphaAtGround, float sinkMeters) {
+    if (state != 0) {
+      nativeSetCurtainStyle(state, alphaAtLine, alphaAtGround, sinkMeters);
     }
   }
 
@@ -71,7 +99,10 @@ public class TrackLayer extends CustomLayer {
   private static native void nativeReleaseState(long state);
 
   @Keep
-  private static native void nativeSetTrack(long state, double[] lonLatAltitudes, int[] colors);
+  private static native void nativeSetTrack(long state, double[] lonLatAltitudes, double[] groundsMeters, int[] colors);
+
+  @Keep
+  private static native void nativeSetCurtainStyle(long state, float alphaAtLine, float alphaAtGround, float sinkMeters);
 
   @Keep
   private static native void nativeSetStyle(long state, float halfWidth, float altitudeScale);

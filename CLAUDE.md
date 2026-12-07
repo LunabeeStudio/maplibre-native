@@ -95,6 +95,14 @@ the upstream terrain branch:
   `custom_layer_vk.hpp` the shared helpers (run-time GLSL 450 compile with glslang, host-visible buffers, pipeline per
   render pass and sample count, deferred destruction). They are built under `MLN_WITH_VULKAN` only; on the other
   flavors the Java classes exist and calling them throws `UnsatisfiedLinkError`. The earlier GLES3 hosts are deleted.
+- `TrackLayer` also draws the **curtain** under the 3D line (Cumbly CUM-135): a translucent triangle list from each
+  vertex down to the ground under it, drawn first in the layer's pass, with its own pipeline (alpha blending on, depth
+  test `LessEqual`, depth write off) and the line's projection, origin and depth range. Java API:
+  `setTrack(lonLatAltitudes, groundsMeters, colors)` adds it (`NaN` ground: no band on either side of that vertex), the
+  2-argument `setTrack` keeps the line alone, and `setCurtainStyle(alphaAtLine, alphaAtGround, sinkMeters)` sets the
+  alpha at the line and at the ground height (linear in height, times the vertex colour's alpha, so fading the line fades
+  the curtain) and how far under the ground the band continues, so it meets a coarser relief with no gap. The style is
+  applied in the vertex shader: changing it re-uploads nothing. `setLineVisible` hides the line and the curtain together.
 - The surface render pass is multisampled 4x (colour and depth/stencil, colour resolved into the swapchain image),
   falling back to 1 sample when the device lacks 4x for those formats. Headless output and offscreen passes stay 1
   sample; the sample count is part of the pipeline hash.
