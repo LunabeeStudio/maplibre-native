@@ -10,8 +10,8 @@
 
 namespace {
 
-using cumbly_track::CurtainStyle;
 using cumbly_track::Cursor;
+using cumbly_track::CurtainStyle;
 using cumbly_track::kCurtainFloatsPerVertex;
 using cumbly_track::kFloatsPerVertex;
 using cumbly_track::TrackData;
@@ -336,8 +336,8 @@ public:
 private:
     bool ensurePipelines(const mln::style::vulkan::CustomLayerRenderParameters& params) {
         const bool depthTest = params.terrainExaggeration > 0.0;
-        if (linePipeline && builtRenderPass == params.renderPass &&
-            builtSampleCount == params.sampleCount && builtDepthTest == depthTest) {
+        if (linePipeline && builtRenderPass == params.renderPass && builtSampleCount == params.sampleCount &&
+            builtDepthTest == depthTest) {
             return true;
         }
         if (linePipeline) graveyard.bury(std::move(linePipeline));

@@ -53,11 +53,8 @@ std::array<float, 4> unpackColor(uint32_t argb);
 // Replaces the track with `count` points: `lonLatAltitudes` holds longitude, latitude and altitude for each one, and
 // `argb` its colour. `groundsMeters`, when not null, holds the ground height under each point (NaN where unknown) and
 // adds the curtain: a band from each point down to its ground, left out where either end of a stretch has none.
-void setTrack(TrackData& data,
-              const double* lonLatAltitudes,
-              const double* groundsMeters,
-              const uint32_t* argb,
-              size_t count);
+void setTrack(
+    TrackData& data, const double* lonLatAltitudes, const double* groundsMeters, const uint32_t* argb, size_t count);
 
 inline void setTrack(TrackData& data, const double* lonLatAltitudes, const uint32_t* argb, size_t count) {
     setTrack(data, lonLatAltitudes, nullptr, argb, count);

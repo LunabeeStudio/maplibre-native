@@ -45,11 +45,8 @@ std::array<float, 4> unpackColor(uint32_t argb) {
             static_cast<float>((argb >> 24) & 0xFF) / 255.0f};
 }
 
-void setTrack(TrackData& data,
-              const double* lonLatAltitudes,
-              const double* groundsMeters,
-              const uint32_t* argb,
-              size_t count) {
+void setTrack(
+    TrackData& data, const double* lonLatAltitudes, const double* groundsMeters, const uint32_t* argb, size_t count) {
     std::vector<double> xs(count);
     std::vector<double> ys(count);
     for (size_t i = 0; i < count; ++i) {
