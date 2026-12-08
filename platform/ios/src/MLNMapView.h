@@ -533,6 +533,17 @@ MLN_EXPORT
 @property (nonatomic, assign) double tileLodZoomShift;
 
 /**
+ Tile level hysteresis for vector and GeoJSON sources
+
+ Margin, in zoom levels, that keeps a source on the tile level it loaded last. The source keeps its
+ level L while the zoom stays within [L - margin, L + 1 + margin) and picks a new level once the
+ zoom leaves that range. A small zoom change across a whole number, such as the one a tilted camera
+ makes when it settles on the ground, then leaves the tiles and the labels they carry as they are.
+ Raster and raster-dem sources ignore it. A value of zero (default) follows the zoom exactly.
+ */
+@property (nonatomic, assign) double tileZoomHysteresis;
+
+/**
  The color far 3D terrain fades toward: distance haze that blends the far edge of the terrain
  into whatever is drawn behind the map, such as a sky the app paints under a transparent map
  view.

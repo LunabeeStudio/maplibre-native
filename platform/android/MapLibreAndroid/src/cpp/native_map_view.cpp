@@ -1495,6 +1495,14 @@ jni::jdouble NativeMapView::getTileLodZoomShift(JNIEnv&) {
     return jni::jdouble(map->getTileLodZoomShift());
 }
 
+void NativeMapView::setTileZoomHysteresis(JNIEnv&, jni::jdouble margin) {
+    map->setTileZoomHysteresis(margin);
+}
+
+jni::jdouble NativeMapView::getTileZoomHysteresis(JNIEnv&) {
+    return jni::jdouble(map->getTileZoomHysteresis());
+}
+
 mln::Map& NativeMapView::getMap() {
     return *map;
 }
@@ -1680,6 +1688,8 @@ void NativeMapView::registerNative(jni::JNIEnv& env) {
         METHOD(&NativeMapView::getTileLodPitchThreshold, "nativeGetTileLodPitchThreshold"),
         METHOD(&NativeMapView::setTileLodZoomShift, "nativeSetTileLodZoomShift"),
         METHOD(&NativeMapView::getTileLodZoomShift, "nativeGetTileLodZoomShift"),
+        METHOD(&NativeMapView::setTileZoomHysteresis, "nativeSetTileZoomHysteresis"),
+        METHOD(&NativeMapView::getTileZoomHysteresis, "nativeGetTileZoomHysteresis"),
         METHOD(&NativeMapView::triggerRepaint, "nativeTriggerRepaint"),
         METHOD(&NativeMapView::isRenderingStatsViewEnabled, "nativeIsRenderingStatsViewEnabled"),
         METHOD(&NativeMapView::enableRenderingStatsView, "nativeEnableRenderingStatsView"),

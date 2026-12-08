@@ -123,6 +123,13 @@ the upstream terrain branch:
   custom layer hosts deleted, when Cumbly moved to Vulkan. `aa97643842fc` (custom layers in the terrain's 3D depth
   range) and `e49c000c0798` (768 px drape targets) are core changes and apply to every backend.
 
+Shared core option, set by the app at map setup: `Map::setTileZoomHysteresis(margin)` (Android
+`MapLibreMap.setTileZoomHysteresis`, iOS `MLNMapView.tileZoomHysteresis`), 0 by default, which is upstream behaviour.
+`TilePyramid::update` keeps the tile zoom a vector or GeoJSON source used last while the zoom stays within `margin`
+of it (`[L - margin, L + 1 + margin)`), so the zoom drift of the centre clamp (`anchorAfterHold`) does not flip the
+labels at a whole number. Raster and raster-dem sources, so the terrain mesh, ignore it.
+Test: `test/renderer/tile_zoom_hysteresis.test.cpp`.
+
 ### Dev CLI
 
 `./mln` (`tools/cli/`, Python, run through `uv`) wraps the commands below: `./mln android build|publish|version`,

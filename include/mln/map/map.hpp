@@ -242,6 +242,16 @@ public:
     double getTileLodPitchThreshold() const;
     void setTileLodZoomShift(double shift);
     double getTileLodZoomShift() const;
+
+    /// Margin, in zoom levels, that keeps a vector or GeoJSON source on the tile
+    /// level it loaded last. The source keeps its level `L` while the zoom stays
+    /// within `[L - margin, L + 1 + margin)` and picks a new one once the zoom
+    /// leaves that range. A small zoom change across a whole number, such as the
+    /// one a tilted camera makes when it settles on the ground, then leaves the
+    /// tiles, and the labels they carry, as they are. Raster and raster-dem
+    /// sources ignore it. A value of zero (default) follows the zoom exactly.
+    void setTileZoomHysteresis(double margin);
+    double getTileZoomHysteresis() const;
     void setTileLodMode(TileLodMode mode);
     TileLodMode getTileLodMode() const;
 

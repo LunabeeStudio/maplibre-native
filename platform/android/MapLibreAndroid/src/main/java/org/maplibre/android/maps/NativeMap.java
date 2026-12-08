@@ -335,6 +335,10 @@ interface NativeMap {
 
   double getTileLodZoomShift();
 
+  void setTileZoomHysteresis(double margin);
+
+  double getTileZoomHysteresis();
+
   void setGestureInProgress(boolean inProgress);
 
   float getPixelRatio();
