@@ -126,6 +126,7 @@ private:
 #if MLN_RENDER_BACKEND_VULKAN
     void toggleSkyAndTrackLayers();
     void toggleCurtainWindow();
+    void updateLegend();
     void updateTrackGrounds();
     void updateCurtainWindow();
 #endif

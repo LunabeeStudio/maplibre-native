@@ -49,6 +49,7 @@
 #include <mln/style/sources/raster_dem_source.hpp>
 #include <mln/style/terrain.hpp>
 
+#include "glfw_legend.hpp"
 #include "sky_layer_data.hpp"
 #include "track_layer_data.hpp"
 
@@ -317,6 +318,9 @@ GLFWView::GLFWView(bool fullscreen_,
 #endif
 
     glfwGetWindowSize(window, &width, &height);
+#if MLN_RENDER_BACKEND_VULKAN
+    updateLegend();
+#endif
 
     bool capFrameRate = !benchmark; // disable VSync in benchmark mode
     backend = GLFWBackend::Create(window, capFrameRate);
@@ -1494,6 +1498,7 @@ void GLFWView::toggleSkyAndTrackLayers() {
         trackColors.clear();
         trackGroundsIndex.reset();
         curtainWindowStarted = -1.0;
+        updateLegend();
         style.removeLayer(trackId);
         style.removeLayer(hillshadeId);
         style.removeLayer(skyId);
@@ -1596,6 +1601,7 @@ void GLFWView::toggleSkyAndTrackLayers() {
     cumbly_track::setTrack(*track, trackLonLatAltitudes.data(), trackColors.data(), trackColors.size());
     cumbly_track::setCursor(*track, topLon, topLat, climbTo);
     style.addLayer(std::make_unique<mln::style::CustomLayer>(trackId, cumbly_track::createHost(track)));
+    updateLegend();
 
     // The sky needs a pitch past the default 60 degree limit to reach the horizon.
     map->setBounds(mln::BoundOptions().withMaxPitch(85));
@@ -1643,7 +1649,25 @@ void GLFWView::toggleCurtainWindow() {
         std::lock_guard<std::mutex> lock(track->mutex);
         track->curtainWindow = {};
     }
+    updateLegend();
     map->triggerRepaint();
+}
+
+// The keys of the `V` demo, in a corner of the window.
+void GLFWView::updateLegend() {
+    if (!track) {
+        setGLFWLegend(window, "V           3D terrain, sky and track demo");
+        return;
+    }
+    setGLFWLegend(window,
+                  std::string("V           leave the track demo\n") +
+                      (curtainWindowStarted < 0.0 ? "Shift-V     replay the curtain behind the cursor\n"
+                                                  : "Shift-V     stop the replay, show the whole curtain\n") +
+                      "drag        pan\n"
+                      "scroll      zoom\n"
+                      "Shift-drag  tilt\n"
+                      "Ctrl-drag   rotate (or right-drag)\n"
+                      "N           north up");
 }
 
 void GLFWView::updateCurtainWindow() {
