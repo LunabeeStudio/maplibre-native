@@ -51,6 +51,10 @@
 
 #include "sky_layer_data.hpp"
 #include "track_layer_data.hpp"
+
+#include <algorithm>
+#include <limits>
+#include <mutex>
 #endif
 
 #if !defined(__APPLE__)
@@ -338,6 +342,7 @@ GLFWView::GLFWView(bool fullscreen_,
     printf("- Press `R` to enable the route demo\n");
 #if MLN_RENDER_BACKEND_VULKAN
     printf("- Press `V` to toggle 3D terrain with the Android SkyLayer and TrackLayer in the Bauges\n");
+    printf("- Press `Shift-V` to play the TrackLayer curtain window along the track, and again to show it all\n");
 #endif
     printf("- Press `E` to insert an example building extrusion layer\n");
     printf("- Press `O` to toggle online connectivity\n");
@@ -589,7 +594,11 @@ void GLFWView::onKey(GLFWwindow *window, int key, int /*scancode*/, int action, 
                 break;
 #if MLN_RENDER_BACKEND_VULKAN
             case GLFW_KEY_V:
-                view->toggleSkyAndTrackLayers();
+                if (mods & GLFW_MOD_SHIFT) {
+                    view->toggleCurtainWindow();
+                } else {
+                    view->toggleSkyAndTrackLayers();
+                }
                 break;
 #endif
             case GLFW_KEY_F: {
@@ -1187,6 +1196,9 @@ void GLFWView::render() {
         }
 
         updateAnimatedAnnotations();
+#if MLN_RENDER_BACKEND_VULKAN
+        updateCurtainWindow();
+#endif
 
         mln::gfx::BackendScope scope{backend->getRendererBackend()};
 
@@ -1302,6 +1314,14 @@ void GLFWView::onDidFinishLoadingStyle() {
     if (show3DExtrusions) {
         toggle3DExtrusions(show3DExtrusions);
     }
+
+#if MLN_RENDER_BACKEND_VULKAN
+    if (trackOnStyleLoad) {
+        trackOnStyleLoad = false;
+        toggleSkyAndTrackLayers();
+        if (replayOnStyleLoad) toggleCurtainWindow();
+    }
+#endif
 }
 
 void GLFWView::toggle3DExtrusions(bool visible) {
@@ -1468,6 +1488,12 @@ void GLFWView::toggleSkyAndTrackLayers() {
     auto &style = map->getStyle();
 
     if (style.getLayer(skyId)) {
+        track.reset();
+        trackLonLatAltitudes.clear();
+        trackTimes.clear();
+        trackColors.clear();
+        trackGroundsIndex.reset();
+        curtainWindowStarted = -1.0;
         style.removeLayer(trackId);
         style.removeLayer(hillshadeId);
         style.removeLayer(skyId);
@@ -1510,7 +1536,9 @@ void GLFWView::toggleSkyAndTrackLayers() {
 
     // A synthetic paraglider flight in the Bauges, altitudes in metres above sea level like a GPS track: a thermal
     // climb by Mont Trélod, drifting east, then a glide down to Le Châtelard in the Chéran valley. Terrain exaggeration
-    // is 1, so the track's altitude scale stays 1 and it sits at its true height over the relief.
+    // is 1, so the track's altitude scale stays 1 and it sits at its true height over the relief. One point every
+    // 2 s, as a GPS logger records. The curtain's ground heights come from the terrain once its DEM tiles load
+    // (updateTrackGrounds).
     constexpr double centerLat = 45.715;
     constexpr double centerLon = 6.195;
     constexpr double metersPerDegreeLat = 111'320.0;
@@ -1525,10 +1553,13 @@ void GLFWView::toggleSkyAndTrackLayers() {
     constexpr double landingLat = 45.686;
     constexpr double landingLon = 6.137;
     constexpr double landingAltitude = 760.0;
+    constexpr double secondsPerPoint = 2.0;
 
     std::vector<double> lonLatAltitudes;
+    std::vector<double> times;
     std::vector<uint32_t> colors;
     lonLatAltitudes.reserve((climbPoints + glidePoints) * 3);
+    times.reserve(climbPoints + glidePoints);
     colors.reserve(climbPoints + glidePoints);
     for (size_t i = 0; i < climbPoints; ++i) {
         const double t = static_cast<double>(i) / static_cast<double>(climbPoints - 1);
@@ -1539,6 +1570,7 @@ void GLFWView::toggleSkyAndTrackLayers() {
                                {centerLon + east / metersPerDegreeLon,
                                 centerLat + north / metersPerDegreeLat,
                                 climbFrom + (climbTo - climbFrom) * t});
+        times.push_back(secondsPerPoint * static_cast<double>(times.size()));
         colors.push_back(0xFF30C040u); // climbing: green
     }
     const double topLon = lonLatAltitudes[(climbPoints - 1) * 3];
@@ -1550,20 +1582,94 @@ void GLFWView::toggleSkyAndTrackLayers() {
                                 topLat + (landingLat - topLat) * t,
                                 // Sinks slowly first, so it clears the ridges between Trélod and the Chéran.
                                 climbTo + (landingAltitude - climbTo) * t * t});
+        times.push_back(secondsPerPoint * static_cast<double>(times.size()));
         colors.push_back(0xFF000000u | (static_cast<uint32_t>(255.0 * t) << 16) |
                          (static_cast<uint32_t>(160.0 * (1.0 - t)) << 8) | 0x30u); // gliding: towards red
     }
-    const size_t count = colors.size();
-    auto track = std::make_shared<cumbly_track::TrackData>();
+    track = std::make_shared<cumbly_track::TrackData>();
     track->halfWidth = 3.0f;
-    cumbly_track::setTrack(*track, lonLatAltitudes.data(), colors.data(), count);
+    trackLonLatAltitudes = std::move(lonLatAltitudes);
+    trackTimes = std::move(times);
+    trackColors = std::move(colors);
+    trackGroundsIndex.reset();
+    curtainWindowStarted = -1.0;
+    cumbly_track::setTrack(*track, trackLonLatAltitudes.data(), trackColors.data(), trackColors.size());
     cumbly_track::setCursor(*track, topLon, topLat, climbTo);
-    style.addLayer(std::make_unique<mln::style::CustomLayer>(trackId, cumbly_track::createHost(std::move(track))));
+    style.addLayer(std::make_unique<mln::style::CustomLayer>(trackId, cumbly_track::createHost(track)));
 
     // The sky needs a pitch past the default 60 degree limit to reach the horizon.
     map->setBounds(mln::BoundOptions().withMaxPitch(85));
     map->jumpTo(
         mln::CameraOptions().withCenter(mln::LatLng{45.70, 6.18}).withZoom(12.0).withBearing(325.0).withPitch(75.0));
+}
+
+// Gives the track its curtain: samples the ground under each point from the map's terrain heights, again whenever
+// the renderer hands the map new ones, as Cumbly hands TrackLayer.setTrack the DEM heights under its flight.
+void GLFWView::updateTrackGrounds() {
+    if (!track) return;
+    auto index = map->getTerrainElevationIndex();
+    if (!index || index == trackGroundsIndex) return;
+    trackGroundsIndex = std::move(index);
+
+    const size_t count = trackColors.size();
+    std::vector<double> grounds(count, std::numeric_limits<double>::quiet_NaN());
+    size_t known = 0;
+    for (size_t i = 0; i < count; ++i) {
+        const mln::LatLng location{trackLonLatAltitudes[i * 3 + 1], trackLonLatAltitudes[i * 3]};
+        if (const auto ground = map->getTerrainElevation(location)) {
+            grounds[i] = *ground;
+            ++known;
+        }
+    }
+    mln::Log::Info(mln::Event::General,
+                   "TrackLayer curtain: ground height under " + std::to_string(known) + " of " + std::to_string(count) +
+                       " points");
+    cumbly_track::setTrack(
+        *track, trackLonLatAltitudes.data(), grounds.data(), trackTimes.data(), trackColors.data(), count);
+    map->triggerRepaint();
+}
+
+// `Shift-V`: plays the curtain window along the track, the cursor at its head, as Cumbly's replay does; pressed
+// again, shows the whole curtain.
+void GLFWView::toggleCurtainWindow() {
+    if (!track) {
+        mln::Log::Warning(mln::Event::General, "Press `V` first: there is no track");
+        return;
+    }
+    if (curtainWindowStarted < 0.0) {
+        curtainWindowStarted = glfwGetTime();
+    } else {
+        curtainWindowStarted = -1.0;
+        std::lock_guard<std::mutex> lock(track->mutex);
+        track->curtainWindow = {};
+    }
+    map->triggerRepaint();
+}
+
+void GLFWView::updateCurtainWindow() {
+    if (!track || curtainWindowStarted < 0.0 || trackTimes.size() < 2) return;
+    // Track seconds per second: the 20 min flight replays in 20 s.
+    constexpr double speed = 60.0;
+    constexpr double length = 240.0;
+    constexpr double fade = 60.0;
+    // Runs past the landing by the window's length, so the curtain trails off before the loop starts again.
+    const double head = std::fmod((glfwGetTime() - curtainWindowStarted) * speed, trackTimes.back() + length);
+    {
+        std::lock_guard<std::mutex> lock(track->mutex);
+        track->curtainWindow = {static_cast<float>(head), static_cast<float>(head - length), static_cast<float>(fade)};
+    }
+
+    // The cursor at the head, between the two points around it: the head moves inside a stretch.
+    const size_t next = std::clamp<size_t>(
+        std::upper_bound(trackTimes.begin(), trackTimes.end(), head) - trackTimes.begin(), 1, trackTimes.size() - 1);
+    const size_t previous = next - 1;
+    const double f = std::clamp((head - trackTimes[previous]) / (trackTimes[next] - trackTimes[previous]), 0.0, 1.0);
+    const auto at = [&](size_t k) {
+        return trackLonLatAltitudes[previous * 3 + k] +
+               (trackLonLatAltitudes[next * 3 + k] - trackLonLatAltitudes[previous * 3 + k]) * f;
+    };
+    cumbly_track::setCursor(*track, at(0), at(1), at(2));
+    map->triggerRepaint();
 }
 #endif
 
@@ -1593,6 +1699,10 @@ private:
 } // namespace
 
 void GLFWView::onDidFinishRenderingFrame(const RenderFrameStatus &status) {
+#if MLN_RENDER_BACKEND_VULKAN
+    updateTrackGrounds();
+#endif
+
     std::size_t totalFeatures = 0;
     for (const auto &layer : status.renderingStats->frameRenderedFeatures) {
         totalFeatures += layer.second.size();

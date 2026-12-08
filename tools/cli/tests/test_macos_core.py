@@ -71,6 +71,16 @@ def test_run_command_and_notes():
     assert core.run_notes(METAL, "kosmickrisp", {"MLN_API_KEY": "k"}) == []
 
 
+def test_track_args():
+    assert core.track_args(VULKAN, False, False) == []
+    assert core.track_args(VULKAN, True, False) == ["--track"]
+    assert core.track_args(VULKAN, False, True) == ["--trackReplay"]
+    assert core.track_args(VULKAN, True, True) == ["--trackReplay"]
+    assert core.track_args(METAL, False, False) == []
+    with pytest.raises(MlnError):
+        core.track_args(METAL, True, False)
+
+
 def test_label():
     assert core.label(VULKAN, "moltenvk") == "vulkan · moltenvk"
     assert core.label(METAL, "moltenvk") == "metal"

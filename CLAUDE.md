@@ -107,7 +107,10 @@ the upstream terrain branch:
   band, and `setCurtainWindow(headSeconds, lengthSeconds, fadeSeconds)` shows only the curtain between `head - length` and
   `head`: the fragment shader discards past the head and ramps the alpha from 0 to 1 over the oldest `fadeSeconds`. The
   window is three push constants, so it can move every frame and the head can sit inside a stretch. Without a window the
-  whole curtain shows.
+  whole curtain shows. Try it on the desktop: `./mln macos run --track` opens the GLFW app (Vulkan) on a demo flight
+  in the Bauges with its curtain, the ground under each point read from the terrain (`getTerrainElevation`, again
+  whenever the DEM tiles change); `--replay`, or `Shift-V` in the window, plays the window along it with the cursor at
+  its head. In the window, `V` toggles the demo.
 - The surface render pass is multisampled 4x (colour and depth/stencil, colour resolved into the swapchain image),
   falling back to 1 sample when the device lacks 4x for those formats. Headless output and offscreen passes stay 1
   sample; the sample count is part of the pipeline hash.

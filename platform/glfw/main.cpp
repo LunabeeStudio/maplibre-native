@@ -66,6 +66,16 @@ int main(int argc, char* argv[]) {
     args::ValueFlag<double> pitchValue(argumentParser, "degrees", "Pitch", {'p', "pitch"});
     args::ValueFlag<double> rollValue(argumentParser, "degrees", "Roll", {'r', "roll"});
     args::ValueFlag<double> maxPitchValue(argumentParser, "degrees", "Max Pitch", {'P', "maxPitch"});
+#if MLN_RENDER_BACKEND_VULKAN
+    args::Flag trackFlag(argumentParser,
+                         "track",
+                         "Start with 3D terrain, the SkyLayer and the TrackLayer and its curtain (key V)",
+                         {"track"});
+    args::Flag trackReplayFlag(argumentParser,
+                               "trackReplay",
+                               "As --track, playing the curtain window along the track (Shift-V)",
+                               {"trackReplay"});
+#endif
 
     try {
         argumentParser.ParseCLI(argc, argv);
@@ -196,6 +206,9 @@ int main(int argc, char* argv[]) {
     map.setDebug(mln::MapDebugOptions(settings.debug));
 
     if (testDirValue) view->setTestDirectory(args::get(testDirValue));
+#if MLN_RENDER_BACKEND_VULKAN
+    if (trackFlag || trackReplayFlag) view->showTrackOnStyleLoad(trackReplayFlag);
+#endif
 
     view->setOnlineStatusCallback([&settings, onlineFileSource]() {
         if (!onlineFileSource) {
