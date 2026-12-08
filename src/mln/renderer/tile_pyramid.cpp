@@ -143,8 +143,7 @@ void TilePyramid::update(const std::vector<Immutable<style::LayerProperties>>& l
     // the zoom is in `[L - margin, L + 1 + margin)`.
     const double hysteresis = parameters.tileZoomHysteresis;
     if (hysteresis > 0.0 && (type == SourceType::Vector || type == SourceType::GeoJSON)) {
-        if (lastCoveringZoom &&
-            *lastCoveringZoom >= util::coveringZoomLevel(zoom - hysteresis, type, tileSize) &&
+        if (lastCoveringZoom && *lastCoveringZoom >= util::coveringZoomLevel(zoom - hysteresis, type, tileSize) &&
             *lastCoveringZoom <= util::coveringZoomLevel(zoom + hysteresis, type, tileSize)) {
             overscaledZoom = *lastCoveringZoom;
         }
