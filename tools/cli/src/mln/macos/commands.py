@@ -29,13 +29,25 @@ def run(
     ] = core.DEFAULT_DRIVER,
     style: Annotated[str | None, typer.Option("--style", "-s", help="Style URL.")] = None,
     no_build: Annotated[bool, typer.Option("--no-build", help="Run the last build as is.")] = False,
+    track: Annotated[
+        bool,
+        typer.Option(
+            "--track",
+            help="Start on 3D terrain with the TrackLayer and its curtain (key V; Vulkan).",
+        ),
+    ] = False,
+    replay: Annotated[
+        bool,
+        typer.Option(
+            "--replay", help="As --track, playing the curtain window along the track (Shift-V)."
+        ),
+    ] = False,
 ) -> None:
     """Build, then run mbgl-glfw until its window closes. Extra arguments go to the app."""
 
     def go() -> None:
-        code = system.run_foreground(
-            backend, driver, style, context.args, not no_build, output.status
-        )
+        extra = [*core.track_args(core.backend(backend), track, replay), *context.args]
+        code = system.run_foreground(backend, driver, style, extra, not no_build, output.status)
         if code != 0:
             raise MlnError(f"{core.GLFW_TARGET} exited {code}")
 

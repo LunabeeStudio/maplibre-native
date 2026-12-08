@@ -57,6 +57,13 @@ if(MLN_WITH_VULKAN)
             ${MLN_ANDROID_LAYERS_DIR}/track_layer_data.cpp
             ${MLN_ANDROID_LAYERS_DIR}/track_layer_vulkan.cpp
     )
+    if(APPLE)
+        # The legend of the `V` demo's keys.
+        target_sources(
+            mbgl-glfw
+            PRIVATE ${PROJECT_SOURCE_DIR}/platform/glfw/glfw_legend.mm
+        )
+    endif()
     target_include_directories(
         mbgl-glfw
         PRIVATE ${MLN_ANDROID_LAYERS_DIR}

@@ -6,8 +6,11 @@
 #include <mln/util/run_loop.hpp>
 #include <mln/util/timer.hpp>
 
+#include <cstdint>
+#include <memory>
 #include <optional>
 #include <utility>
+#include <vector>
 
 #if (defined(MLN_RENDER_BACKEND_OPENGL) || defined(MLN_RENDER_BACKEND_VULKAN) || defined(MLN_RENDER_BACKEND_METAL) || \
      defined(MLN_RENDER_BACKEND_WEBGPU)) &&                                                                           \
@@ -25,10 +28,15 @@ class GLFWRendererFrontend;
 class SnapshotObserver;
 
 namespace mln {
+class TerrainElevationIndex;
 namespace gfx {
 class RendererBackend;
 } // namespace gfx
 } // namespace mln
+
+namespace cumbly_track {
+struct TrackData;
+} // namespace cumbly_track
 
 class GLFWView : public mln::MapObserver {
 public:
@@ -47,6 +55,14 @@ public:
     mln::gfx::RendererBackend &getRendererBackend();
 
     void setTestDirectory(std::string dir) { testDirectory = std::move(dir); };
+
+#if MLN_RENDER_BACKEND_VULKAN
+    // `--track`: what `V` (and `Shift-V` with `replay`) does, once the first style loads.
+    void showTrackOnStyleLoad(bool replay) {
+        trackOnStyleLoad = true;
+        replayOnStyleLoad = replay;
+    }
+#endif
 
     // Callback called when the user presses the key mapped to style change.
     // The expected action is to set a new style, different to the current one.
@@ -109,6 +125,10 @@ private:
     void toggleLocationIndicatorLayer();
 #if MLN_RENDER_BACKEND_VULKAN
     void toggleSkyAndTrackLayers();
+    void toggleCurtainWindow();
+    void updateLegend();
+    void updateTrackGrounds();
+    void updateCurtainWindow();
 #endif
 
     void cycleDebugOptions();
@@ -179,5 +199,18 @@ private:
 
 #ifdef ENABLE_LOCATION_INDICATOR
     bool puckFollowsCameraCenter = false;
+#endif
+
+#if MLN_RENDER_BACKEND_VULKAN
+    // The `V` demo track, kept to rebuild its curtain when the terrain heights under it change.
+    std::shared_ptr<cumbly_track::TrackData> track;
+    std::vector<double> trackLonLatAltitudes;
+    std::vector<double> trackTimes;
+    std::vector<uint32_t> trackColors;
+    std::shared_ptr<const mln::TerrainElevationIndex> trackGroundsIndex;
+    // glfwGetTime() when `Shift-V` started the curtain window, negative while it is off.
+    double curtainWindowStarted = -1.0;
+    bool trackOnStyleLoad = false;
+    bool replayOnStyleLoad = false;
 #endif
 };

@@ -106,11 +106,25 @@ def run_command(binary: Path, style: str | None, extra: Sequence[str]) -> list[s
     return [str(binary), *(["--style", style] if style else []), *extra]
 
 
+def track_args(backend: Backend, track: bool, replay: bool) -> list[str]:
+    """The app's flags that start on the TrackLayer demo (keys V, Shift-V): Vulkan only."""
+    if not (track or replay):
+        return []
+    if backend.key != "vulkan":
+        raise MlnError(
+            "--track and --replay need --backend vulkan: the TrackLayer is a Vulkan custom layer"
+        )
+    return ["--trackReplay"] if replay else ["--track"]
+
+
 def run_notes(backend: Backend, driver: str, env: Mapping[str, str]) -> list[str]:
     notes = []
     if backend.key == "vulkan":
         notes.append(f"Vulkan driver: {driver}")
-        notes.append("press V in the window for 3D terrain with the SkyLayer and TrackLayer")
+        notes.append(
+            "press V in the window for 3D terrain with the SkyLayer and TrackLayer and its curtain"
+        )
+        notes.append("press Shift-V to play the curtain window along the track")
     if not env.get(API_KEY_ENV):
         notes.append(f"{API_KEY_ENV} is not set: MapTiler styles will not load")
     return notes

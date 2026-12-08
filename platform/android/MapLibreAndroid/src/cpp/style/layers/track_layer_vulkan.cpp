@@ -11,6 +11,9 @@
 namespace {
 
 using cumbly_track::Cursor;
+using cumbly_track::CurtainStyle;
+using cumbly_track::CurtainWindow;
+using cumbly_track::kCurtainFloatsPerVertex;
 using cumbly_track::kFloatsPerVertex;
 using cumbly_track::TrackData;
 
@@ -79,6 +82,55 @@ void main() {
 }
 )";
 
+constexpr const char* kCurtainPushBlock = R"(#version 450
+layout(push_constant) uniform Push {
+    mat4 matrix;
+    vec4 rotation;
+    float alphaAtLine;
+    float alphaAtGround;
+    float sinkMeters;
+    float head;
+    float tail;
+    float fade;
+} pc;
+)";
+
+constexpr const char* kCurtainVertexShader = R"(
+layout(location = 0) in vec3 a_pos;
+layout(location = 1) in vec4 a_color;
+layout(location = 2) in float a_foot;
+layout(location = 3) in float a_time;
+layout(location = 0) out vec4 v_color;
+layout(location = 1) out float v_alpha;
+layout(location = 2) out float v_time;
+)";
+
+constexpr const char* kCurtainMain = R"(
+void main() {
+    bool isFoot = a_foot > 0.0;
+    vec3 position = vec3(a_pos.xy, a_pos.z - (isFoot ? pc.sinkMeters : 0.0));
+    float height = isFoot ? (a_foot + pc.sinkMeters) / a_foot : 0.0;
+    v_color = a_color;
+    v_alpha = mix(pc.alphaAtLine, pc.alphaAtGround, height);
+    v_time = a_time;
+    vec4 clip = pc.matrix * vec4(position, 1.0);
+    gl_Position = finishClip(clip, pc.rotation);
+}
+)";
+
+constexpr const char* kCurtainFragmentShader = R"(
+layout(location = 0) in vec4 v_color;
+layout(location = 1) in float v_alpha;
+layout(location = 2) in float v_time;
+layout(location = 0) out vec4 fragColor;
+void main() {
+    if (v_time > pc.head) discard;
+    float window = pc.fade > 0.0 ? smoothstep(pc.tail, pc.tail + pc.fade, v_time) : step(pc.tail, v_time);
+    float alpha = clamp(v_color.a * v_alpha, 0.0, 1.0) * window;
+    fragColor = vec4(v_color.rgb, 1.0) * alpha;
+}
+)";
+
 constexpr const char* kCursorVertexShader = R"(#version 450
 layout(push_constant) uniform Push {
     vec4 center;
@@ -131,6 +183,17 @@ struct LinePush {
     float halfWidth;
 };
 
+struct CurtainPush {
+    std::array<float, 16> matrix;
+    std::array<float, 4> rotation;
+    float alphaAtLine;
+    float alphaAtGround;
+    float sinkMeters;
+    float head;
+    float tail;
+    float fade;
+};
+
 struct CursorPush {
     std::array<float, 4> center;
     std::array<float, 4> rotation;
@@ -144,6 +207,7 @@ struct CursorPush {
 };
 
 static_assert(sizeof(LinePush) == 92);
+static_assert(sizeof(CurtainPush) == 104);
 static_assert(offsetof(CursorPush, fill) == 64);
 static_assert(sizeof(CursorPush) == 96);
 
@@ -155,9 +219,16 @@ public:
     void initialize(const mln::style::CustomLayerInitParameters& params) override {
         gpu = cumbly_vk::gpuFrom(params);
         const std::string lineVertex = std::string(kVertexShader) + cumbly_vk::kFinishClipGlsl + kLineMain;
+        const std::string curtainVertex = std::string(kCurtainPushBlock) + kCurtainVertexShader +
+                                          cumbly_vk::kFinishClipGlsl + kCurtainMain;
+        const std::string curtainFragment = std::string(kCurtainPushBlock) + kCurtainFragmentShader;
         const std::string cursorVertex = std::string(kCursorVertexShader) + cumbly_vk::kFinishClipGlsl + kCursorMain;
         lineVertexModule = cumbly_vk::createShaderModule(gpu, "TrackLayer line", EShLangVertex, lineVertex.c_str());
         lineFragmentModule = cumbly_vk::createShaderModule(gpu, "TrackLayer line", EShLangFragment, kFragmentShader);
+        curtainVertexModule = cumbly_vk::createShaderModule(
+            gpu, "TrackLayer curtain", EShLangVertex, curtainVertex.c_str());
+        curtainFragmentModule = cumbly_vk::createShaderModule(
+            gpu, "TrackLayer curtain", EShLangFragment, curtainFragment.c_str());
         cursorVertexModule = cumbly_vk::createShaderModule(
             gpu, "TrackLayer cursor", EShLangVertex, cursorVertex.c_str());
         cursorFragmentModule = cumbly_vk::createShaderModule(
@@ -180,6 +251,8 @@ public:
         float halfWidth = 1.5f;
         float altitudeScale = 1.0f;
         bool lineVisible = true;
+        CurtainStyle curtainStyle;
+        CurtainWindow curtainWindow;
         Cursor cursor;
         {
             std::lock_guard<std::mutex> lock(data->mutex);
@@ -190,6 +263,14 @@ public:
                                                          data->vertices.size() * sizeof(float),
                                                          vk::BufferUsageFlagBits::eVertexBuffer);
                 vertexCount = lineBuffer ? static_cast<uint32_t>(data->vertices.size() / kFloatsPerVertex) : 0;
+                if (curtainBuffer) graveyard.bury(std::move(curtainBuffer));
+                curtainBuffer = cumbly_vk::createHostBuffer(gpu,
+                                                            data->curtainVertices.data(),
+                                                            data->curtainVertices.size() * sizeof(float),
+                                                            vk::BufferUsageFlagBits::eVertexBuffer);
+                curtainVertexCount = curtainBuffer
+                                         ? static_cast<uint32_t>(data->curtainVertices.size() / kCurtainFloatsPerVertex)
+                                         : 0;
                 uploadedRevision = data->revision;
             }
             originX = data->originX;
@@ -197,10 +278,13 @@ public:
             halfWidth = data->halfWidth;
             altitudeScale = data->altitudeScale;
             lineVisible = data->lineVisible;
+            curtainStyle = data->curtain;
+            curtainWindow = data->curtainWindow;
             cursor = data->cursor;
         }
 
         const bool drawsLine = lineVisible && vertexCount >= 4;
+        const bool drawsCurtain = drawsLine && curtainVertexCount >= 3 && curtainVertexModule && curtainFragmentModule;
         const bool drawsCursor = cursor.visible && cursorVertexModule && cursorFragmentModule && cursorBuffer;
         if (!drawsLine && !drawsCursor) return;
 
@@ -210,6 +294,23 @@ public:
         const auto rotation = cumbly_vk::preRotation(params);
         const std::array<float, 2> viewport = {static_cast<float>(params.width), static_cast<float>(params.height)};
         const auto& cmd = params.commandBuffer;
+
+        if (drawsCurtain && curtainPipeline) {
+            CurtainPush push{cumbly_common::modelViewProjection(params, originX, originY, altitudeScale),
+                             rotation,
+                             curtainStyle.alphaAtLine,
+                             curtainStyle.alphaAtGround,
+                             curtainStyle.sinkMeters,
+                             curtainWindow.head,
+                             curtainWindow.tail,
+                             curtainWindow.fade};
+            cmd.bindPipeline(vk::PipelineBindPoint::eGraphics, curtainPipeline.get(), params.dispatcher);
+            cumbly_vk::pushConstants(params, pipelineLayout.get(), push);
+            const vk::Buffer buffer = curtainBuffer.handle();
+            const vk::DeviceSize offset = 0;
+            cmd.bindVertexBuffers(0, buffer, offset, params.dispatcher);
+            cmd.draw(curtainVertexCount, 1, 0, 0, params.dispatcher);
+        }
 
         if (drawsLine) {
             LinePush push{cumbly_common::modelViewProjection(params, originX, originY, altitudeScale),
@@ -224,7 +325,7 @@ public:
             cmd.draw(vertexCount, 1, 0, 0, params.dispatcher);
         }
 
-        if (drawsCursor) {
+        if (drawsCursor && cursorPipeline) {
             const auto m = cumbly_common::modelViewProjection(params, cursor.x, cursor.y, altitudeScale);
             const float altitude = static_cast<float>(cursor.altitude);
             const std::array<float, 4> center = {
@@ -258,11 +359,12 @@ public:
 private:
     bool ensurePipelines(const mln::style::vulkan::CustomLayerRenderParameters& params) {
         const bool depthTest = params.terrainExaggeration > 0.0;
-        if (linePipeline && cursorPipeline && builtRenderPass == params.renderPass &&
-            builtSampleCount == params.sampleCount && builtDepthTest == depthTest) {
+        if (linePipeline && builtRenderPass == params.renderPass && builtSampleCount == params.sampleCount &&
+            builtDepthTest == depthTest) {
             return true;
         }
         if (linePipeline) graveyard.bury(std::move(linePipeline));
+        if (curtainPipeline) graveyard.bury(std::move(curtainPipeline));
         if (cursorPipeline) graveyard.bury(std::move(cursorPipeline));
 
         cumbly_vk::PipelineSpec line;
@@ -281,6 +383,24 @@ private:
         };
         line.depthTest = depthTest;
         linePipeline = cumbly_vk::createPipeline(gpu, line, params.renderPass, params.sampleCount);
+
+        if (curtainVertexModule && curtainFragmentModule) {
+            cumbly_vk::PipelineSpec curtain;
+            curtain.vertex = curtainVertexModule.get();
+            curtain.fragment = curtainFragmentModule.get();
+            curtain.layout = pipelineLayout.get();
+            curtain.topology = vk::PrimitiveTopology::eTriangleList;
+            curtain.bindings = {vk::VertexInputBindingDescription(
+                0, kCurtainFloatsPerVertex * sizeof(float), vk::VertexInputRate::eVertex)};
+            curtain.attributes = {
+                vk::VertexInputAttributeDescription(0, 0, vk::Format::eR32G32B32Sfloat, 0),
+                vk::VertexInputAttributeDescription(1, 0, vk::Format::eR8G8B8A8Unorm, 3 * sizeof(float)),
+                vk::VertexInputAttributeDescription(2, 0, vk::Format::eR32Sfloat, 4 * sizeof(float)),
+                vk::VertexInputAttributeDescription(3, 0, vk::Format::eR32Sfloat, 5 * sizeof(float)),
+            };
+            curtain.depthTest = depthTest;
+            curtainPipeline = cumbly_vk::createPipeline(gpu, curtain, params.renderPass, params.sampleCount);
+        }
 
         if (cursorVertexModule && cursorFragmentModule) {
             cumbly_vk::PipelineSpec cursor;
@@ -303,17 +423,22 @@ private:
     void release(bool idle) {
         if (idle) cumbly_vk::waitIdle(gpu);
         linePipeline.reset();
+        curtainPipeline.reset();
         cursorPipeline.reset();
         lineBuffer = {};
+        curtainBuffer = {};
         cursorBuffer = {};
         graveyard.clear();
         lineVertexModule.reset();
         lineFragmentModule.reset();
+        curtainVertexModule.reset();
+        curtainFragmentModule.reset();
         cursorVertexModule.reset();
         cursorFragmentModule.reset();
         pipelineLayout.reset();
         builtRenderPass = vk::RenderPass{};
         vertexCount = 0;
+        curtainVertexCount = 0;
         uploadedRevision = 0;
         gpu = {};
     }
@@ -323,17 +448,22 @@ private:
     cumbly_vk::Graveyard graveyard;
     cumbly_vk::Unique<vk::ShaderModule> lineVertexModule;
     cumbly_vk::Unique<vk::ShaderModule> lineFragmentModule;
+    cumbly_vk::Unique<vk::ShaderModule> curtainVertexModule;
+    cumbly_vk::Unique<vk::ShaderModule> curtainFragmentModule;
     cumbly_vk::Unique<vk::ShaderModule> cursorVertexModule;
     cumbly_vk::Unique<vk::ShaderModule> cursorFragmentModule;
     cumbly_vk::Unique<vk::PipelineLayout> pipelineLayout;
     cumbly_vk::Unique<vk::Pipeline> linePipeline;
+    cumbly_vk::Unique<vk::Pipeline> curtainPipeline;
     cumbly_vk::Unique<vk::Pipeline> cursorPipeline;
     vk::RenderPass builtRenderPass{};
     vk::SampleCountFlagBits builtSampleCount = vk::SampleCountFlagBits::e1;
     bool builtDepthTest = false;
     cumbly_vk::HostBuffer lineBuffer;
+    cumbly_vk::HostBuffer curtainBuffer;
     cumbly_vk::HostBuffer cursorBuffer;
     uint32_t vertexCount = 0;
+    uint32_t curtainVertexCount = 0;
     uint64_t uploadedRevision = 0;
 };
 

@@ -18,6 +18,7 @@ Same shape as Cumbly's `./cumbly` (`tools/cli` there), scaled down.
 ./mln android version                                                         # the version a local publish gets
 ./mln macos build [--backend vulkan|metal]                                    # prints the mbgl-glfw path
 ./mln macos run [--backend …] [--driver kosmickrisp|moltenvk] [--style URL] [--no-build] [-- app args]
+./mln macos run --track [--replay]                                           # Vulkan: TrackLayer demo and its curtain
 ./mln macos stop [--backend …]                                                # the app the dashboard started
 ./mln doctor [--fix]                                                          # scripts/vulkan-doctor.sh
 ```
