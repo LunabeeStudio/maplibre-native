@@ -91,6 +91,16 @@ struct SymbolAvoidEdges : LayoutProperty<bool> {
     static bool defaultValue() { return false; }
 };
 
+struct SymbolHeightAnchor : LayoutProperty<SymbolHeightAnchorType> {
+    static constexpr const char *name() { return "symbol-height-anchor"; }
+    static SymbolHeightAnchorType defaultValue() { return SymbolHeightAnchorType::Ground; }
+};
+
+struct SymbolHeightOffset : LayoutProperty<float> {
+    static constexpr const char *name() { return "symbol-height-offset"; }
+    static float defaultValue() { return 0.f; }
+};
+
 struct SymbolIgnoreTerrainOcclusion : LayoutProperty<bool> {
     static constexpr const char *name() { return "symbol-ignore-terrain-occlusion"; }
     static bool defaultValue() { return false; }
@@ -311,6 +321,8 @@ class SymbolLayoutProperties : public Properties<
     IconTextFit,
     IconTextFitPadding,
     SymbolAvoidEdges,
+    SymbolHeightAnchor,
+    SymbolHeightOffset,
     SymbolIgnoreTerrainOcclusion,
     SymbolPlacement,
     SymbolScreenSpace,
