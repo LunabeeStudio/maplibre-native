@@ -25,7 +25,11 @@ void DrawableCustomLayerHostTweaker::execute([[maybe_unused]] gfx::Drawable& dra
                                              mln::PaintParameters& paintParameters) {
     // custom drawing
     auto& context = paintParameters.context;
-    context.resetState(paintParameters.depthModeFor3D(), paintParameters.colorModeForRenderPass());
+    // With 3D terrain a custom layer draws in the terrain's 3D depth range, so that its geometry tests against the
+    // mesh's depth (see the Metal depth range below). Without terrain it keeps the sublayer depth of a 2D map.
+    context.resetState(paintParameters.terrain ? paintParameters.depthModeFor3D()
+                                               : paintParameters.depthModeForSublayer(0, gfx::DepthMaskType::ReadOnly),
+                       paintParameters.colorModeForRenderPass());
 
 #if MLN_RENDER_BACKEND_METAL
     const auto& mtlRenderPass = static_cast<mtl::RenderPass*>(paintParameters.renderPass.get());
