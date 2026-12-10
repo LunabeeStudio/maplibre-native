@@ -12,9 +12,14 @@ level that explains the frame.
 ## 1. Screenshot (always first)
 
 ```bash
-SERIAL=<serial from 'adb devices'>; OUT=$(mktemp -d)   # evidence goes here, not in the repo
-adb -s "$SERIAL" exec-out screencap -p > "$OUT/frame.png"   # then Read the PNG
+SERIAL=$(berth claim --label "<ticket key or task>" --timeout 110)   # exit 2 = none free yet, retry
+OUT=$(mktemp -d)                                                       # evidence goes here, not in the repo
+berth screenshot "$SERIAL"                                             # prints the PNG path; Read it
 ```
+
+Keep the same lease for every step below, and `berth release "$SERIAL"` at the end (after the GFXReconstruct
+cleanup). A phone is never leased by berth: use one only when the user says so, with the serial they name, and
+screenshot it with `adb -s "$SERIAL" exec-out screencap -p > "$OUT/frame.png"`.
 
 Compare with the same activity on the `opengl` flavor, which is the reference: GL is the backend Cumbly ships.
 State the question precisely before looking ("is the terrain mesh drawn but untextured, or not drawn?").
@@ -31,7 +36,8 @@ message and capture readable.
 
 Records every Vulkan call of the app into a `.gfxr` file. The test app is debuggable, so no root is needed.
 Reference: `USAGE_android.md` in the gfxreconstruct release. Tested with release `vulkan-sdk-1.4.363.0` on a
-Galaxy S22 (API 36).
+Galaxy S22 (API 36), not yet on an emulator. Take the layer for the device's ABI
+(`adb -s "$SERIAL" shell getprop ro.product.cpu.abi`): `arm64-v8a` for a phone or an Apple Silicon emulator.
 
 The layer comes from the Android release of gfxreconstruct (`gh release download --repo LunarG/gfxreconstruct
 -p '*android.zip'`), inside `tools/replay-debug.apk` at `lib/arm64-v8a/libVkLayer_gfxreconstruct.so`. Copy that
@@ -98,6 +104,7 @@ adb -s "$SERIAL" shell "setprop debug.gfxrecon.capture_file ''"
 adb -s "$SERIAL" shell "setprop debug.gfxrecon.capture_file_timestamp ''"
 adb -s "$SERIAL" shell run-as $PKG rm -f libVkLayer_gfxreconstruct.so terrain_frames_120_through_122.gfxr
 adb -s "$SERIAL" shell rm -f /data/local/tmp/libVkLayer_gfxreconstruct.so
+berth release "$SERIAL"   # a leased emulator is wiped on release; a phone keeps whatever the cleanup missed
 ```
 
 `gfxrecon-info` and `gfxrecon-convert` are desktop tools from the LunarG Vulkan SDK.

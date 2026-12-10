@@ -1,6 +1,6 @@
 {
   "name": "mln-gpu",
-  "description": "Vulkan and Metal backend tools for Lunabee's MapLibre Native fork (branch cumbly): the vulkan-engineer and metal-engineer agents, plus spec-lookup, validate and capture skills for each backend.",
+  "description": "Vulkan and Metal backend tools for Lunabee's MapLibre Native fork (branch cumbly): for each backend, a skill with its map and conventions, plus spec-lookup, validate and capture skills.",
   "author": {
     "name": "Lunabee Studio",
     "url": "https://github.com/LunabeeStudio"

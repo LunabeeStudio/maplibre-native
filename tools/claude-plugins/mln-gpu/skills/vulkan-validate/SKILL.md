@@ -22,7 +22,8 @@ cd platform/android
 ./gradlew :MapLibreAndroidTestApp:assembleVulkanDebug -Pmaplibre.abis=arm64-v8a -Pmaplibre.vulkanValidation=true
 ```
 
-`x86_64` for the emulator. The property sets CMake `MLN_VULKAN_VALIDATION=ON`, which defines
+For an emulator, pass its ABI: `adb -s "$SERIAL" shell getprop ro.product.cpu.abi` (`arm64-v8a` on Apple
+Silicon, `x86_64` on an Intel host). The property sets CMake `MLN_VULKAN_VALIDATION=ON`, which defines
 `ENABLE_VULKAN_VALIDATION` (`include/mln/vulkan/renderer_backend.hpp`). The layer binary
 (`libVkLayer_khronos_validation.so`) is downloaded into the debug `jniLibs` by
 `maplibre.download-vulkan-validation.gradle.kts`, so only **debug** builds can load it.
@@ -30,22 +31,33 @@ Published Cumbly AARs never set the property.
 
 ## 2. Install and run
 
-Pick the device explicitly; ask the user when several are attached.
+Lease the device through berth (the `berth` skill): emulators are shared with parallel agents, and the berth guard
+blocks `adb` without a target serial.
 
 ```bash
-SERIAL=<serial from 'adb devices'>
+SERIAL=$(berth claim --label "<ticket key or task>" --timeout 110)   # exit 2 = none free yet, retry
 OUT=$(mktemp -d)        # logs and screenshots go here, not in the repo
 PKG=org.maplibre.android.testapp
 adb -s "$SERIAL" install -r MapLibreAndroidTestApp/build/outputs/apk/vulkan/debug/MapLibreAndroidTestApp-vulkan-debug.apk
 adb -s "$SERIAL" logcat -c
 adb -s "$SERIAL" shell am start -n $PKG/.activity.style.TerrainActivity
+# ... steps 3 and 4 ...
+berth release "$SERIAL"   # always; the emulator is wiped back to its snapshot
 ```
+
+Install with `adb -s "$SERIAL" install -r`, never a Gradle `install…` task: it can restart the shared adb server. A
+lease lasts 1 h (`berth renew "$SERIAL"`).
+
+A phone (arm64, e.g. the Galaxy S22) is never leased by berth. It is the final proof for Android drivers and
+pre-rotation, but use one only when the user says so, with the serial they name (`berth status` lists connected
+phones), and build with `-Pmaplibre.abis=arm64-v8a`.
 
 Terrain activities: `TerrainActivity`, `TerrainVectorMapActivity`, `TerrainOsmRasterActivity`,
 `TerrainDebugTilesActivity`, `TerrainFlightActivity` (all in `.activity.style`). Tiles need `MLN_API_KEY` at build
 time; without it the map is empty, which still exercises instance, swapchain and render-pass setup.
 
-Move the map before reading the log: pitch, rotate, zoom across a tile boundary, rotate the phone. Many errors
+Move the map before reading the log: pitch, rotate, zoom across a tile boundary, rotate the device
+(`adb -s "$SERIAL" emu rotate` on an emulator). Many errors
 only fire on a state change (swapchain recreation, a new pipeline, a drape target resize).
 
 ## 3. Read the log
@@ -133,6 +145,6 @@ requested API version to 1.2) and `ENABLE_VMA_DEBUG` (allocation leaks). Enable 
 
 ## Report
 
-List: the build command, the device, the screens and gestures exercised, the distinct VUIDs before and after with
-counts, and anything that could not be run. "Validation quiet on `TerrainActivity`, portrait and landscape,
-after pitch and zoom" is a result. "Should be fine now" is not.
+List: the build command, the device (leased emulator or the phone the user named), the screens and gestures
+exercised, the distinct VUIDs before and after with counts, and anything that could not be run. "Validation quiet on
+`TerrainActivity`, portrait and landscape, after pitch and zoom" is a result. "Should be fine now" is not.

@@ -11,7 +11,7 @@
     {
       "name": "mln-gpu",
       "source": "./tools/claude-plugins/mln-gpu",
-      "description": "vulkan-engineer and metal-engineer agents, plus spec-lookup, validate and capture skills for the Vulkan and Metal backends.",
+      "description": "Skills for the Vulkan and Metal backends: backend map and conventions, spec lookup, validation and GPU capture.",
       "category": "development",
       "tags": ["maplibre", "vulkan", "metal"]
     }

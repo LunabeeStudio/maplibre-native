@@ -1,0 +1,32 @@
+[
+  {
+    "id": "vk-vuid",
+    "domain": "vulkan",
+    "prompt": "On the vulkan flavor, the validation layer prints VUID-vkCmdDraw-renderPass-02684 for a draw of TrackLayer's curtain pipeline while terrain is on. What does that VUID require, what is the likely cause in this repo, and where would you fix it?",
+    "must": ["02684", "render ?pass", "compatib", "custom_layer_vk|track_layer_vulkan", "sample"]
+  },
+  {
+    "id": "vk-shader",
+    "domain": "vulkan",
+    "prompt": "I want to add a new Vulkan shader `contour` for a draped layer. List every file to create or edit, and the backend conventions that will make it draw wrong if I miss them.",
+    "must": ["include/mln/shaders/vulkan/contour\\.hpp", "src/mln/shaders/vulkan/contour\\.cpp", "cmake/vulkan\\.cmake", "registerTypes|initShaders", "applySurfaceTransform", "_ubo\\.hpp"]
+  },
+  {
+    "id": "vk-capture",
+    "domain": "vulkan",
+    "prompt": "Give me the exact commands to record a GFXReconstruct trace of TerrainActivity on an Android emulator, get it as text, and clean up afterwards. Do not run them.",
+    "must": ["berth claim", "berth release", "gpu_debug_layers", "settings delete", "run-as", "InternalDataPath", "--format jsonl"]
+  },
+  {
+    "id": "mtl-ios-link",
+    "domain": "metal",
+    "prompt": "I added src/mln/mtl/foo_pass.cpp and a new Metal shader `contour`. The macOS CMake build is fine but the iOS build breaks. Why, and what must I run to prove the shader compiles before launching the app?",
+    "must": ["bazel/core\\.bzl", "MLN_DRAWABLES_MTL_SOURCE", "msl-check", "cmake/metal\\.cmake", "registerTypes|initShaders"]
+  },
+  {
+    "id": "mtl-capture",
+    "domain": "metal",
+    "prompt": "Add a Metal capture step: how do I get a GPU trace of the terrain/default render test on macOS and read its draw state as text? Commands only, do not run them.",
+    "must": ["gpucapture", "gpudebug", "MTL_CAPTURE_ENABLED", "mbgl-render-test-runner", "terrain/default"]
+  }
+]

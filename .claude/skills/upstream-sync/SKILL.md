@@ -32,6 +32,9 @@ repo that holds it. This skill exists only on `cumbly` and branches made from it
      changes are small and deliberate (see `CLAUDE.md`).
    - Check: `git diff origin/feature/terrain-3d -- <file>` must show only Cumbly's own changes. Check also that no
      conflict marker is left.
+   - Then check the whole tree: `git diff --cached origin/feature/terrain-3d --stat` must list only files Cumbly
+     changes on purpose. Files git merged cleanly can still carry a Cumbly change that upstream's side no longer
+     supports, e.g. a call to a function upstream renamed or removed.
    - When a side's intent is unclear, or both sides changed behaviour in ways that do not combine, stop and ask the
      user. Do not guess.
    - Then `git add` the files and run `git commit --no-edit`.
@@ -56,7 +59,9 @@ repo that holds it. This skill exists only on `cumbly` and branches made from it
    ```
 
    To list the files changed on both sides: `comm -12 <(git diff --name-only $mb origin/cumbly | sort) <(git diff --name-only $mb origin/feature/terrain-3d | sort)`.
-5. Report to the user:
+5. Before you report, check `git diff origin/cumbly...HEAD --stat`: a stale submodule checkout (`vendor/*`) staged by
+   `git add -A` shows up there as a pin change. Upstream's pins are the only ones that should move.
+6. Report to the user:
    - the number of commits brought into each branch;
    - the conflicts and how each was resolved;
    - the PR link;

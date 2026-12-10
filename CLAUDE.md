@@ -145,11 +145,11 @@ a terminal opens a dashboard. See `tools/cli/CLAUDE.md`.
 
 ## Claude Code plugin (`mln-gpu`)
 
-The Vulkan and Metal agents and skills below ship as the `mln-gpu` plugin in `tools/claude-plugins/mln-gpu/`, listed
+The Vulkan and Metal skills ship as the `mln-gpu` plugin in `tools/claude-plugins/mln-gpu/`, listed
 by the `lunabee-maplibre` marketplace (`.claude-plugin/marketplace.json`). This repo and Cumbly both declare that
 marketplace in `.claude/settings.json` (GitHub source, `ref: cumbly`, `autoUpdate: true`), so a change reaches
 everyone once it is merged into `cumbly`. Plugin and marketplace carry no `version`: each install follows the
-commit. Agents and skills take the plugin prefix (`mln-gpu:vulkan-engineer`, `mln-gpu:metal-validate`).
+commit. Skills take the plugin prefix (`mln-gpu:vulkan-backend`, `mln-gpu:metal-validate`).
 
 - Try an unmerged change: `claude --plugin-dir tools/claude-plugins/mln-gpu`.
 - Check the manifests: `claude plugin validate .` and `claude plugin validate tools/claude-plugins/mln-gpu`.
@@ -158,40 +158,19 @@ commit. Agents and skills take the plugin prefix (`mln-gpu:vulkan-engineer`, `ml
 - The scripts find the fork from `MLN_REPO`, else the git top level, else `~/dev/maplibre-native` (when run from
   Cumbly).
 
-## Vulkan work
+## Vulkan and Metal work
 
-Vulkan backend work uses the `mln-gpu` plugin: the `vulkan-engineer` agent
-(`tools/claude-plugins/mln-gpu/agents/vulkan-engineer.md`) carries the backend map and the conventions that differ
-from GL, and three skills give it evidence instead of recall:
-
-- `vulkan-spec-lookup`: `vk-lookup.py <name-or-VUID>` reads the vendored registry (`vendor/Vulkan-Headers`); it finds
-  the fork from `MLN_REPO`, the git top level or `~/dev/maplibre-native`. The backend is Vulkan **1.0**; the script
-  flags anything newer.
-- `vulkan-validate`: build with the validation layer and read VUIDs from the device. Validation is off by default
-  on Android; `-Pmaplibre.vulkanValidation=true` (CMake `-DMLN_VULKAN_VALIDATION=ON`) turns it on.
-- `vulkan-capture`: screenshots, GFXReconstruct traces and call logs for a frame that is wrong while validation is
-  quiet.
-
-`scripts/vulkan-doctor.sh` lists the host tools that are missing; `--fix` installs the ones that can be scripted
-(submodules, `sdkmanager` packages, Homebrew formulae).
-
-## Metal work
-
-Metal backend work (iOS, macOS) has the same set of tools in the `mln-gpu` plugin: the `metal-engineer` agent
-(`tools/claude-plugins/mln-gpu/agents/metal-engineer.md`) and three skills:
-
-- `metal-spec-lookup`: `mtl-lookup.py <ObjC or MTL:: name>` reads the SDK headers, the vendored metal-cpp, the MSL
-  stdlib headers and Apple's MSL spec and feature set tables, and flags APIs newer than iOS 16.0 / macOS 14.3.
-- `metal-validate`: `msl-check.py` compiles every Metal shader offline as the runtime assembles it (MSL 2.4), then
-  API and shader validation (`MTL_DEBUG_LAYER`, `MTL_SHADER_VALIDATION`) on the macOS render tests or iOS.
-- `metal-capture`: GPU traces with `gpucapture` and `gpudebug` (macOS 27), read as text and PNGs.
+Load `mln-gpu:vulkan-backend` or `mln-gpu:metal-backend` before touching that backend: each holds the backend's map
+and conventions and points to its spec-lookup, validate and capture skills. `scripts/vulkan-doctor.sh` lists the
+missing host tools.
 
 ## Commands
 
 ### Android (`cd platform/android`)
 
 Build one renderer flavor, never plain `assembleDebug` (it fans out to every flavor and fails on the WebGPU Gradle
-config). Pass `-Pmaplibre.abis=arm64-v8a` for a phone or `x86_64` for the emulator.
+config). Pass `-Pmaplibre.abis=arm64-v8a` for a phone or an Apple Silicon emulator (`x86_64` on an Intel host). Emulators are
+leased through the `berth` skill.
 
 ```bash
 ./gradlew :MapLibreAndroidTestApp:installVulkanDebug -Pmaplibre.abis=arm64-v8a   # or installOpenglDebug
