@@ -207,6 +207,8 @@ add_library(maplibre SHARED
             ${PROJECT_SOURCE_DIR}/style/transition_options.hpp
             ${PROJECT_SOURCE_DIR}/style/value.cpp
             ${PROJECT_SOURCE_DIR}/style/value.hpp
+            ${PROJECT_SOURCE_DIR}/terrain/terrain_elevation_query.cpp
+            ${PROJECT_SOURCE_DIR}/terrain/terrain_elevation_query.hpp
             ${PROJECT_SOURCE_DIR}/tile/tile_operation.cpp
             ${PROJECT_SOURCE_DIR}/util/default_style.cpp
             ${PROJECT_SOURCE_DIR}/util/tile_server_options.cpp

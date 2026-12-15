@@ -58,6 +58,7 @@
 #include "i18n/number_format_jni.hpp"
 #include "logger.hpp"
 #include "text/local_glyph_rasterizer_jni.hpp"
+#include "terrain/terrain_elevation_query.hpp"
 #include "tile/tile_operation.hpp"
 
 namespace mln {
@@ -160,6 +161,9 @@ void registerNatives(JavaVM* vm) {
     Collator::registerNative(env);
     StringUtils::registerNative(env);
     NumberFormat::registerNative(env);
+
+    // Terrain
+    TerrainElevationQuery::registerNative(env);
 
     // Tile
     TileOperation::registerNative(env);
