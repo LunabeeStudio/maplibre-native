@@ -26,15 +26,15 @@ constexpr const char* urlTemplate = "https://tiles.example.com/{z}/{x}/{y}.png";
 constexpr uint8_t zoom = 12;
 // The fixture tile: 8x8 terrarium pixels, height(px, py) = 1234.5 + 40 * px + 90 * py meters.
 constexpr int32_t fixtureSize = 8;
-constexpr uint32_t fixtureX = 2117;
-constexpr uint32_t fixtureY = 1493;
+constexpr int32_t fixtureX = 2117;
+constexpr int32_t fixtureY = 1493;
 
 double fixtureHeight(double px, double py) {
     return 1234.5 + 40.0 * px + 90.0 * py;
 }
 
 // The coordinate at fractional pixel (px, py) of a tile, the inverse of Web Mercator.
-LatLng coordinateAt(uint32_t tileX, uint32_t tileY, double px, double py) {
+LatLng coordinateAt(int32_t tileX, int32_t tileY, double px, double py) {
     const double scale = double(1 << zoom);
     const double worldX = tileX + px / fixtureSize;
     const double worldY = tileY + py / fixtureSize;
@@ -204,8 +204,8 @@ TEST_F(TerrainElevationQueryTest, RequestsTheUrlAndCacheKeyOfARasterSource) {
     ASSERT_TRUE(resource.tileData);
     EXPECT_EQ(urlTemplate, resource.tileData->urlTemplate);
     EXPECT_EQ(1, resource.tileData->pixelRatio);
-    EXPECT_EQ(fixtureX, uint32_t(resource.tileData->x));
-    EXPECT_EQ(fixtureY, uint32_t(resource.tileData->y));
+    EXPECT_EQ(fixtureX, resource.tileData->x);
+    EXPECT_EQ(fixtureY, resource.tileData->y);
     EXPECT_EQ(zoom, uint8_t(resource.tileData->z));
     // The same resource a raster source builds from the tileset: the cache is shared.
     const auto sourceResource = Resource::tile(
