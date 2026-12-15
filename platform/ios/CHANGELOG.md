@@ -4,6 +4,7 @@ MapLibre welcomes participation and contributions from everyone. Please read [`M
 
 ## main
 
+- Add `MLNTerrainElevationQuery`: ground heights for a list of coordinates read straight from raster-dem tiles, with no map view and no renderer. It reads through the shared `MLNOfflineStorage` file source, so it shares the HTTP cache and offline database of the map's relief source, and it has a synchronous `cachedElevation(at:)` for per-frame callers.
 - With a custom style layer (`MLNCustomStyleLayer`) or a plug-in layer drawn after fill extrusions and before symbol layers, or one that turns on culling itself, labels are no longer drawn with half of every glyph missing. The Metal render pass forgot the cull mode it had set when it handed the encoder to the layer, and the labels after it kept the back-face culling of the extrusions.
 - With 3D terrain on, an `MLNImageSource` given a new image or new corners shows the change on the terrain at once, instead of keeping its first image.
 - With 3D terrain, a map pitched at or just under the level-of-detail pitch threshold (60 degrees) no longer shows the sky through the far corners of the view. Such a view needs more mesh tiles than the load mode's cap when the mesh is no deeper than the DEM, and the farthest were dropped.
