@@ -59,12 +59,14 @@ std::optional<TilePosition> locate(const LatLng& coordinate, uint8_t zoom) {
     const double worldX = (longitude + 180.0) / 360.0 * scale;
     const double worldY = (1.0 - std::log(std::tan(radians) + 1.0 / std::cos(radians)) / std::numbers::pi) / 2.0 *
                           scale;
-    if (!(worldX >= 0.0 && worldX < scale && worldY >= 0.0 && worldY < scale)) {
+    // NaN compares false everywhere, so it is refused on its own.
+    if (std::isnan(worldX) || std::isnan(worldY) || worldX < 0.0 || worldX >= scale || worldY < 0.0 ||
+        worldY >= scale) {
         return std::nullopt;
     }
     const double tileX = std::floor(worldX);
     const double tileY = std::floor(worldY);
-    return TilePosition{.tile = {zoom, static_cast<uint32_t>(tileX), static_cast<uint32_t>(tileY)},
+    return TilePosition{.tile = {.z = zoom, .x = static_cast<uint32_t>(tileX), .y = static_cast<uint32_t>(tileY)},
                         .u = worldX - tileX,
                         .v = worldY - tileY};
 }
@@ -298,7 +300,11 @@ private:
 
     /// One of the tiles the job waits for is settled, or its set-up is over.
     static void finish(const std::shared_ptr<Job>& job) {
-        if (job->pending > 0 && --job->pending == 0) {
+        if (job->pending == 0) {
+            return;
+        }
+        --job->pending;
+        if (job->pending == 0) {
             auto callback = std::move(job->callback);
             callback(std::move(job->heights));
         }
