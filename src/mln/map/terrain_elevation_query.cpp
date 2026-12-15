@@ -7,6 +7,7 @@
 #include <mln/storage/resource.hpp>
 #include <mln/storage/response.hpp>
 #include <mln/util/async_request.hpp>
+#include <mln/util/constants.hpp>
 #include <mln/util/image.hpp>
 #include <mln/util/logging.hpp>
 #include <mln/util/lru_cache.hpp>
@@ -19,6 +20,8 @@
 #include <set>
 #include <mutex>
 #include <numbers>
+#include <stdexcept>
+#include <string>
 #include <unordered_map>
 
 namespace mln {
@@ -321,8 +324,20 @@ public:
     util::Thread<Worker> thread;
 };
 
+namespace {
+
+TerrainElevationQuery::Options validated(TerrainElevationQuery::Options options) {
+    if (options.zoom > util::DEFAULT_MAX_ZOOM) {
+        throw std::invalid_argument("TerrainElevationQuery zoom must be at most " +
+                                    std::to_string(util::DEFAULT_MAX_ZOOM));
+    }
+    return options;
+}
+
+} // namespace
+
 TerrainElevationQuery::TerrainElevationQuery(Options options, std::shared_ptr<FileSource> fileSource)
-    : impl(std::make_unique<Impl>(std::move(options), std::move(fileSource))) {}
+    : impl(std::make_unique<Impl>(validated(std::move(options)), std::move(fileSource))) {}
 
 TerrainElevationQuery::TerrainElevationQuery(Options options,
                                              const ResourceOptions& resourceOptions,

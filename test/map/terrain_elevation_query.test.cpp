@@ -5,6 +5,7 @@
 #include <mln/storage/resource.hpp>
 #include <mln/storage/response.hpp>
 #include <mln/util/async_request.hpp>
+#include <mln/util/constants.hpp>
 #include <mln/util/io.hpp>
 #include <mln/util/run_loop.hpp>
 
@@ -14,6 +15,7 @@
 #include <future>
 #include <mutex>
 #include <numbers>
+#include <stdexcept>
 
 using namespace mln;
 using namespace std::chrono_literals;
@@ -385,4 +387,18 @@ TEST_F(TerrainElevationQueryTest, DestroyingAnswersTheCallsStillWaiting) {
     const auto heights = future.get();
     ASSERT_EQ(1u, heights.size());
     EXPECT_FALSE(heights[0]);
+}
+
+TEST_F(TerrainElevationQueryTest, AZoomBeyondTheTileSetIsRefused) {
+    auto tooDeep = options();
+    tooDeep.zoom = util::DEFAULT_MAX_ZOOM + 1;
+    EXPECT_THROW(makeQuery(tooDeep), std::invalid_argument);
+
+    auto deepest = options();
+    deepest.zoom = util::DEFAULT_MAX_ZOOM;
+    EXPECT_NO_THROW(makeQuery(deepest));
+
+    auto wrapping = options();
+    wrapping.zoom = 200;
+    EXPECT_THROW(makeQuery(wrapping), std::invalid_argument);
 }

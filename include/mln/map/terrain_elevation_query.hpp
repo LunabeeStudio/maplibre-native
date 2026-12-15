@@ -63,7 +63,7 @@ public:
         /// Tile URL template, as in the `tiles` of a raster-dem TileJSON.
         std::string urlTemplate;
         Tileset::RasterEncoding encoding = Tileset::RasterEncoding::Terrarium;
-        /// The tile zoom every height is read at.
+        /// The tile zoom every height is read at, from 0 to `util::DEFAULT_MAX_ZOOM`.
         uint8_t zoom = 12;
         /// The pixel ratio of the map whose cache entries are shared. It only matters for a
         /// template that has a `{ratio}` token.
@@ -83,6 +83,7 @@ public:
     using Callback = std::function<void(Heights)>;
 
     /// Reads through `fileSource`, which is asked from the query's thread.
+    /// Throws `std::invalid_argument` when `Options::zoom` is beyond `util::DEFAULT_MAX_ZOOM`.
     TerrainElevationQuery(Options, std::shared_ptr<FileSource> fileSource);
 
     /// Reads through the shared resource loader (`FileSourceType::ResourceLoader`) that

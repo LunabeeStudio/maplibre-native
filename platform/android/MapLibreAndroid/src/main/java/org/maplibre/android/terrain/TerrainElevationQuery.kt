@@ -5,6 +5,7 @@ import androidx.annotation.Keep
 import org.maplibre.android.LibraryLoader
 import org.maplibre.android.storage.FileSource
 import java.util.concurrent.locks.ReentrantReadWriteLock
+import kotlin.concurrent.thread
 import kotlin.concurrent.write
 
 /**
@@ -32,6 +33,11 @@ import kotlin.concurrent.write
  *
  * Call [release] when done. It stops the query's thread. Calls still waiting are answered with no
  * height first, so none is left hanging, and the query then answers every call with no height.
+ * [release] may be called from the callback of [elevations] too: the native query is then freed on
+ * another thread, since a thread cannot wait for itself to stop.
+ *
+ * One exception to the thread rule above: once [release] has run, [elevations] has nothing left to
+ * fetch with and calls its callback at once, on the caller's thread.
  */
 class TerrainElevationQuery(
     context: Context,
@@ -63,6 +69,9 @@ class TerrainElevationQuery(
     private val lock = ReentrantReadWriteLock()
     private var released = false
 
+    // Set while a callback of this query runs, on the query's thread
+    private val inCallback = ThreadLocal<Boolean>()
+
     init {
         require(zoom in 0..MAX_ZOOM) { "zoom must be between 0 and $MAX_ZOOM" }
         fileSource = FileSource.getInstance(context.applicationContext)
@@ -79,7 +88,7 @@ class TerrainElevationQuery(
     fun elevations(latitudes: DoubleArray, longitudes: DoubleArray, callback: Callback) {
         require(latitudes.size == longitudes.size) { "latitudes and longitudes must have the same length" }
         val asked = readOr(false) {
-            nativeElevations(latitudes, longitudes, callback)
+            nativeElevations(latitudes, longitudes, callbackOnQueryThread(callback))
             true
         }
         if (!asked) callback.onElevations(DoubleArray(latitudes.size) { Double.NaN })
@@ -104,11 +113,25 @@ class TerrainElevationQuery(
      * every call afterwards with no height.
      */
     fun release() {
+        val onQueryThread = inCallback.get() == true
         lock.write {
             if (!released) {
                 released = true
-                finalize()
+                if (onQueryThread) {
+                    thread(name = "TerrainElevationQuery-release") { finalize() }
+                } else {
+                    finalize()
+                }
             }
+        }
+    }
+
+    private fun callbackOnQueryThread(callback: Callback): Callback = Callback { heights ->
+        inCallback.set(true)
+        try {
+            callback.onElevations(heights)
+        } finally {
+            inCallback.set(false)
         }
     }
 
