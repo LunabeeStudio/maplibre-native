@@ -2,7 +2,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from mln.common.errors import MlnError
+from devkit.errors import DevError
 
 GLFW_TARGET = "mbgl-glfw"
 SDK_URL = "https://vulkan.lunarg.com/sdk/home"
@@ -33,13 +33,13 @@ _STALE_LOADER_VARS = ("VK_ICD_FILENAMES",)
 
 def backend(key: str) -> Backend:
     if key not in BACKENDS:
-        raise MlnError(f"unknown backend {key}: {' or '.join(BACKENDS)}")
+        raise DevError(f"unknown backend {key}: {' or '.join(BACKENDS)}")
     return BACKENDS[key]
 
 
 def check_driver(driver: str) -> str:
     if driver not in DRIVER_ICDS:
-        raise MlnError(f"unknown Vulkan driver {driver}: {' or '.join(DRIVER_ICDS)}")
+        raise DevError(f"unknown Vulkan driver {driver}: {' or '.join(DRIVER_ICDS)}")
     return driver
 
 
@@ -87,7 +87,7 @@ def run_env(
     if backend.key != "vulkan":
         return env
     if sdk is None:
-        raise MlnError(
+        raise DevError(
             f"no LunarG Vulkan SDK in ~/VulkanSDK: install it from {SDK_URL},\n"
             "then check with scripts/vulkan-doctor.sh"
         )
@@ -111,7 +111,7 @@ def track_args(backend: Backend, track: bool, replay: bool) -> list[str]:
     if not (track or replay):
         return []
     if backend.key != "vulkan":
-        raise MlnError(
+        raise DevError(
             "--track and --replay need --backend vulkan: the TrackLayer is a Vulkan custom layer"
         )
     return ["--trackReplay"] if replay else ["--track"]
@@ -134,9 +134,7 @@ def label(backend: Backend, driver: str | None) -> str:
     return f"{backend.key} · {driver}" if backend.key == "vulkan" and driver else backend.key
 
 
-def log_name(backend: Backend) -> str:
-    return f"glfw-{backend.key}.log"
-
-
-def pid_name(backend: Backend) -> str:
-    return f"glfw-{backend.key}.pid"
+def split_label(label: str) -> tuple[str, str]:
+    """The backend and driver behind a label; Metal has no driver, the default one is ignored."""
+    backend_key, _, driver = label.partition(" · ")
+    return backend_key, driver or DEFAULT_DRIVER

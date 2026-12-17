@@ -24,7 +24,7 @@ encode-time cost of terrain. Update its parity table when behaviour changes.
 
 - macOS: `cmake --preset macos-metal` (dir `build-macos-metal`), targets `mbgl-test-runner`,
   `mbgl-render-test-runner`, `mbgl-render`; render tests with `metrics/macos-xcode11-release-style.json`.
-  `./mln macos build|run --backend metal` runs the GLFW app on Metal.
+  `./dev macos build|run --backend metal` runs the GLFW app on Metal.
 - iOS: `bazel build //platform/ios:MapLibre.dynamic --compilation_mode=opt --//:renderer=metal`; app and Xcode
   project through `bazel run //platform/ios:xcodeproj` (see `CLAUDE.md`); unit tests
   `bazel test //platform/ios/test:ios_test --//:renderer=metal`; render tests in `render-test/ios`

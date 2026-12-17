@@ -1,10 +1,13 @@
 import os
+import subprocess
 from pathlib import Path
 
+from devkit import proc
+from devkit.errors import DevError
+from devkit.output import OnLine
+
 from mln.android import core
-from mln.common import proc, repo
-from mln.common.errors import MlnError
-from mln.common.output import OnLine
+from mln.paths import ANDROID_DIR
 
 
 def m2_repository() -> Path:
@@ -13,7 +16,13 @@ def m2_repository() -> Path:
 
 def next_version() -> str:
     """The version a local publish of this checkout gets now (`-dirty` with uncommitted changes)."""
-    return proc.capture(core.version_command(), cwd=repo.ANDROID_DIR).strip()
+    result = subprocess.run(
+        core.version_command(), cwd=ANDROID_DIR, capture_output=True, text=True, check=False
+    )
+    if result.returncode != 0:
+        detail = (result.stderr.strip().splitlines() or [f"exit {result.returncode}"])[-1]
+        raise DevError(f"{core.PUBLISH_SCRIPT}: {detail}")
+    return result.stdout.strip()
 
 
 def in_maven_local(flavor: str, version: str) -> bool:
@@ -21,7 +30,7 @@ def in_maven_local(flavor: str, version: str) -> bool:
 
 
 def aar(flavor: str, release: bool) -> Path:
-    return core.aar_path(repo.ANDROID_DIR, flavor, release)
+    return core.aar_path(ANDROID_DIR, flavor, release)
 
 
 def build(flavor: str, release: bool, abis: str | None, on_line: OnLine) -> Path:
@@ -30,15 +39,15 @@ def build(flavor: str, release: bool, abis: str | None, on_line: OnLine) -> Path
     on_line(f"building {core.artifact(flavor)} {kind} (ABIs: {core.gradle_abis(abis)})")
     code = proc.stream(
         core.build_command(flavor, release, abis),
-        cwd=repo.ANDROID_DIR,
+        cwd=ANDROID_DIR,
         env=dict(os.environ),
         on_line=on_line,
     )
     if code != 0:
-        raise MlnError(f"gradle exited {code}")
+        raise DevError(f"gradle exited {code}")
     path = aar(flavor, release)
     if not path.is_file():
-        raise MlnError(f"gradle succeeded but {path} is missing")
+        raise DevError(f"gradle succeeded but {path} is missing")
     return path
 
 
@@ -54,13 +63,13 @@ def publish(target: str, flavor: str, abis: str | None, on_line: OnLine) -> str:
 
     code = proc.stream(
         core.publish_command(target, flavor, abis),
-        cwd=repo.ANDROID_DIR,
+        cwd=ANDROID_DIR,
         env=dict(os.environ),
         on_line=relay,
     )
     if code != 0:
-        raise MlnError(f"publish to {target} failed (exit {code})")
+        raise DevError(f"publish to {target} failed (exit {code})")
     version = core.published_version(seen)
     if version is None:
-        raise MlnError("publish finished without printing a version")
+        raise DevError("publish finished without printing a version")
     return version
