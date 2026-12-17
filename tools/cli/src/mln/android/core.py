@@ -2,7 +2,7 @@ import re
 from collections.abc import Iterable
 from pathlib import Path
 
-from mln.common.errors import MlnError
+from devkit.errors import DevError
 
 FLAVORS = ("vulkan", "opengl")
 DEFAULT_FLAVOR = "vulkan"
@@ -16,13 +16,13 @@ _PIN = re.compile(r'^\s*maplibre = "(?P<version>[^"]+)"\s*$')
 
 def check_flavor(flavor: str) -> str:
     if flavor not in FLAVORS:
-        raise MlnError(f"unknown flavor {flavor}: {' or '.join(FLAVORS)}")
+        raise DevError(f"unknown flavor {flavor}: {' or '.join(FLAVORS)}")
     return flavor
 
 
 def check_target(target: str) -> str:
     if target not in TARGETS:
-        raise MlnError(f"unknown publish target {target}: {' or '.join(TARGETS)}")
+        raise DevError(f"unknown publish target {target}: {' or '.join(TARGETS)}")
     return target
 
 
@@ -76,6 +76,6 @@ def maven_local_dir(m2_repository: Path, flavor: str, version: str) -> Path:
 def check_publishable(target: str, version: str) -> None:
     """The publish script refuses a dirty tree for Artifactory; say so before asking to confirm."""
     if target == "artifactory" and version.endswith("-dirty"):
-        raise MlnError(
+        raise DevError(
             "uncommitted changes: commit them first, so the published version maps to a commit"
         )

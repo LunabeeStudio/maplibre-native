@@ -1,8 +1,8 @@
 from pathlib import Path
 
 import pytest
+from devkit.errors import DevError
 
-from mln.common.errors import MlnError
 from mln.macos import core
 
 VULKAN = core.BACKENDS["vulkan"]
@@ -45,15 +45,15 @@ def test_vulkan_env_keeps_the_sdk_lib_once():
 
 
 def test_vulkan_without_sdk_is_refused_metal_is_untouched():
-    with pytest.raises(MlnError, match="vulkan.lunarg.com"):
+    with pytest.raises(DevError, match="vulkan.lunarg.com"):
         core.run_env({}, VULKAN, None, "kosmickrisp")
     assert core.run_env({"A": "1"}, METAL, None, "kosmickrisp") == {"A": "1"}
 
 
 def test_unknown_backend_and_driver_are_refused():
-    with pytest.raises(MlnError):
+    with pytest.raises(DevError):
         core.backend("opengl")
-    with pytest.raises(MlnError):
+    with pytest.raises(DevError):
         core.check_driver("swiftshader")
 
 
@@ -77,7 +77,7 @@ def test_track_args():
     assert core.track_args(VULKAN, False, True) == ["--trackReplay"]
     assert core.track_args(VULKAN, True, True) == ["--trackReplay"]
     assert core.track_args(METAL, False, False) == []
-    with pytest.raises(MlnError):
+    with pytest.raises(DevError):
         core.track_args(METAL, True, False)
 
 

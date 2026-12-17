@@ -1,9 +1,9 @@
 from typing import Annotated
 
 import typer
+from devkit import output, prompt
 
 from mln.android import core, system
-from mln.common import output, prompt
 
 app = typer.Typer(name="android", help="Build and publish the Android AAR.", no_args_is_help=True)
 

@@ -1,9 +1,9 @@
 from pathlib import Path
 
 import pytest
+from devkit.errors import DevError
 
 from mln.android import core
-from mln.common.errors import MlnError
 
 
 def test_abis_default_to_all_and_accept_commas():
@@ -49,14 +49,14 @@ def test_maven_local_dir():
 
 
 def test_unknown_flavor_and_target_are_refused():
-    with pytest.raises(MlnError):
+    with pytest.raises(DevError):
         core.check_flavor("metal")
-    with pytest.raises(MlnError):
+    with pytest.raises(DevError):
         core.check_target("maven")
 
 
 def test_artifactory_refuses_a_dirty_version_local_does_not():
-    with pytest.raises(MlnError, match="uncommitted"):
+    with pytest.raises(DevError, match="uncommitted"):
         core.check_publishable("artifactory", "1.0-cumbly-1-abc-dirty")
     core.check_publishable("local", "1.0-cumbly-1-abc-dirty")
     core.check_publishable("artifactory", "1.0-cumbly-1-abc")

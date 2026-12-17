@@ -3,13 +3,10 @@ name = "mln-cli"
 version = "0.1.0"
 description = "MapLibre Native (cumbly branch) dev CLI: Android AAR build and publish, GLFW app on macOS"
 requires-python = ">=3.12"
-dependencies = [
-    "textual>=8.2.8",
-    "typer>=0.27.3",
-]
+dependencies = ["devkit"]
 
 [project.scripts]
-mln = "mln.cli:app"
+dev = "mln.cli:dev"
 
 [build-system]
 requires = ["hatchling"]
@@ -33,3 +30,6 @@ dev = [
     "pytest>=9.2.0",
     "ruff>=0.17.3",
 ]
+
+[tool.uv.sources]
+devkit = { git = "ssh://git@github.com/LunabeeStudio/lb-cli", subdirectory = "devkit", tag = "devkit-v1.0.0" }

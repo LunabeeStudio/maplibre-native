@@ -107,7 +107,7 @@ the upstream terrain branch:
   band, and `setCurtainWindow(headSeconds, lengthSeconds, fadeSeconds)` shows only the curtain between `head - length` and
   `head`: the fragment shader discards past the head and ramps the alpha from 0 to 1 over the oldest `fadeSeconds`. The
   window is three push constants, so it can move every frame and the head can sit inside a stretch. Without a window the
-  whole curtain shows. Try it on the desktop: `./mln macos run --track` opens the GLFW app (Vulkan) on a demo flight
+  whole curtain shows. Try it on the desktop: `./dev macos run --track` opens the GLFW app (Vulkan) on a demo flight
   in the Bauges with its curtain, the ground under each point read from the terrain (`getTerrainElevation`, again
   whenever the DEM tiles change); `--replay`, or `Shift-V` in the window, plays the window along it with the cursor at
   its head. In the window, `V` toggles the demo; a legend in the bottom-left corner lists its keys.
@@ -132,9 +132,9 @@ Test: `test/renderer/tile_zoom_hysteresis.test.cpp`.
 
 ### Dev CLI
 
-`./mln` (`tools/cli/`, Python, run through `uv`) wraps the commands below: `./mln android build|publish|version`,
-`./mln macos build|run|stop` (GLFW app, Vulkan via KosmicKrisp or MoltenVK, or Metal), `./mln doctor`. Bare `./mln` in
-a terminal opens a dashboard. See `tools/cli/CLAUDE.md`.
+`./dev` (`tools/cli/`, Python, run through `uv`; `./mln` is its old name) wraps the commands below:
+`./dev android build|publish|version`, `./dev macos build|run|stop` (GLFW app, Vulkan via KosmicKrisp or MoltenVK, or
+Metal), `./dev doctor`. Bare `./dev` in a terminal opens a dashboard. See `tools/cli/CLAUDE.md`.
 
 ## Terrain docs
 
