@@ -89,6 +89,9 @@ The spec is a Markdown file named after the ticket, `.lunabee/agents/tasks/CUM-1
 names the ticket. Write it in one go, then push: the push moves the card to `grilled` and drops your `grilling`
 claim.
 
+Start from the whole card. `get CUM-12` prints its `description` in Markdown, every point, link and image of it;
+`summary` is its first line only. The spec covers each point the description states, or says why it drops one.
+
 ```markdown
 # Login with Google
 
@@ -123,7 +126,9 @@ Other repositories share this Plane project. Each ticket belongs to exactly one 
 `lb-repo` group says which. This repository's label is `maplibre-native`.
 
 - Claim, branch, spec and PR of a ticket all live in its repository. A claim on another repository's ticket stops
-  with exit `4`, and a PR naming it moves nothing; the board says so on the PR.
+  with exit `4`.
+- A PR here naming another repository's ticket is a companion change, such as a fork that ticket's repository
+  depends on: the board links it on the card and moves nothing. The ticket's own PR still moves the card.
 - A ticket without a repository label becomes this repository's on its first claim, spec push or PR.
 - `create` labels the card with this repository. Pass `--repo <label>` to file it for another one.
 - `set-field CUM-12 repo <label>` moves a ticket to another repository, only while it is in `todo`.
@@ -142,6 +147,9 @@ Other repositories share this Plane project. Each ticket belongs to exactly one 
 - Its tickets are the parent's children.
 - Turn a ticket into a sprint with `split CUM-12`. Add tickets with `create --sprint <name>` or
   `set-field CUM-12 sprint <name>`.
+- If sprints have a branch (`PLANE_SPRINT_PREFIX`), the PR of `<prefix><name>` moves the sprint root:
+  - to `Review` when it opens;
+  - back to `Todo` when it closes without merging.
 - The sprint root moves to `Done` on its own when the sprint lands:
   - if sprints have a branch (`PLANE_SPRINT_PREFIX`), when that branch's PR merges;
   - otherwise, when its last ticket lands.
@@ -167,7 +175,7 @@ Other repositories share this Plane project. Each ticket belongs to exactly one 
 | You want to | Run |
 |---|---|
 | see the board | `list [--state todo,grilled] [--mine] [--sprint <name>] [--milestone <name>] [--all] [--all-repos]` |
-| read one ticket | `get CUM-12` |
+| read one ticket, its whole description included | `get CUM-12` |
 | create a card | `create --title "…" --summary "…" [--priority high] [--assignee <name>] [--sprint <name>] [--milestone <name>] [--repo <label>]` |
 | reorder | `move CUM-12 --top\|--bottom\|--before CUM-3\|--after CUM-3` |
 | sprint, milestone, repository | `split CUM-12` · `set-field CUM-12 sprint\|milestone\|repo <value>` · `milestones` · `create-milestone <name>` · `close-milestone <name>` |
